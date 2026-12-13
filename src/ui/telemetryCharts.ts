@@ -5,23 +5,127 @@ export class TelemetryChartsSuite {
   private tpsChart: echarts.ECharts | null = null;
   private heatmapChart: echarts.ECharts | null = null;
   private gaugeChart: echarts.ECharts | null = null;
+  private gpuCpuChart: echarts.ECharts | null = null;
 
-  mount(tpsEl: HTMLElement, heatmapEl: HTMLElement, gaugeEl: HTMLElement): void {
+  mount(
+    tpsEl: HTMLElement,
+    heatmapEl: HTMLElement,
+    gaugeEl: HTMLElement,
+    gpuCpuEl?: HTMLElement | null,
+  ): void {
     this.dispose();
     this.tpsChart = echarts.init(tpsEl);
     this.heatmapChart = echarts.init(heatmapEl);
     this.gaugeChart = echarts.init(gaugeEl);
+    if (gpuCpuEl) {
+      this.gpuCpuChart = echarts.init(gpuCpuEl);
+    }
   }
 
   update(history: TelemetrySnapshot[], latest: TelemetrySnapshot): void {
+    const labels = history.map((h) =>
+      new Date(h.timestamp).toLocaleTimeString('en-US', {
+        hour12: false,
+        minute: '2-digit',
+        second: '2-digit',
+      }),
+    );
+
+    if (this.gpuCpuChart) {
+      this.gpuCpuChart.setOption({
+        backgroundColor: 'transparent',
+        animationDuration: 220,
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: '#0D121C',
+          borderColor: 'rgba(0,240,255,0.4)',
+          textStyle: { color: '#E6EDF7', fontFamily: 'JetBrains Mono', fontSize: 11 },
+        },
+        legend: {
+          data: ['GPU %', 'CPU %', 'Memory %', 'Payment TPS'],
+          textStyle: { color: '#CBD5E1', fontSize: 11, fontFamily: 'JetBrains Mono' },
+          top: 2,
+          left: 'center',
+        },
+        grid: { left: 50, right: 56, top: 48, bottom: 26 },
+        xAxis: {
+          type: 'category',
+          data: labels,
+          axisLine: { lineStyle: { color: 'rgba(148,163,184,0.22)' } },
+          axisLabel: { color: '#64748B', fontSize: 10, fontFamily: 'JetBrains Mono' },
+        },
+        yAxis: [
+          {
+            type: 'value',
+            name: 'UTIL %',
+            nameGap: 14,
+            min: 0,
+            max: 100,
+            nameTextStyle: { color: '#94A3B8', fontSize: 10, fontFamily: 'JetBrains Mono' },
+            splitLine: { lineStyle: { color: 'rgba(148,163,184,0.09)' } },
+            axisLabel: { color: '#94A3B8', fontSize: 10, formatter: '{value}%' },
+          },
+          {
+            type: 'value',
+            name: 'TPS',
+            nameGap: 14,
+            min: 0,
+            nameTextStyle: { color: '#F59E0B', fontSize: 10, fontFamily: 'JetBrains Mono' },
+            splitLine: { show: false },
+            axisLabel: { color: '#F59E0B', fontSize: 10 },
+          },
+        ],
+        series: [
+          {
+            name: 'GPU %',
+            type: 'line',
+            smooth: true,
+            showSymbol: false,
+            data: history.map((h) => h.gpuUsagePct ?? 0),
+            lineStyle: { color: '#00F0FF', width: 2.2 },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: 'rgba(0, 240, 255, 0.30)' },
+                { offset: 1, color: 'rgba(0, 240, 255, 0.01)' },
+              ]),
+            },
+          },
+          {
+            name: 'CPU %',
+            type: 'line',
+            smooth: true,
+            showSymbol: false,
+            data: history.map((h) => h.cpuUsagePct ?? 0),
+            lineStyle: { color: '#8B5CF6', width: 2.2 },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: 'rgba(139, 92, 246, 0.28)' },
+                { offset: 1, color: 'rgba(139, 92, 246, 0.01)' },
+              ]),
+            },
+          },
+          {
+            name: 'Memory %',
+            type: 'line',
+            smooth: true,
+            showSymbol: false,
+            data: history.map((h) => h.memoryUsedPct ?? 0),
+            lineStyle: { color: '#10B981', width: 1.6, type: 'dashed' },
+          },
+          {
+            name: 'Payment TPS',
+            type: 'line',
+            yAxisIndex: 1,
+            smooth: true,
+            showSymbol: false,
+            data: history.map((h) => h.liveTps),
+            lineStyle: { color: '#F59E0B', width: 1.8 },
+          },
+        ],
+      });
+    }
+
     if (this.tpsChart) {
-      const labels = history.map((h) =>
-        new Date(h.timestamp).toLocaleTimeString('en-US', {
-          hour12: false,
-          minute: '2-digit',
-          second: '2-digit',
-        }),
-      );
       this.tpsChart.setOption({
         backgroundColor: 'transparent',
         animationDuration: 240,
@@ -217,15 +321,18 @@ export class TelemetryChartsSuite {
   }
 
   resize(): void {
+    this.gpuCpuChart?.resize();
     this.tpsChart?.resize();
     this.heatmapChart?.resize();
     this.gaugeChart?.resize();
   }
 
   dispose(): void {
+    this.gpuCpuChart?.dispose();
     this.tpsChart?.dispose();
     this.heatmapChart?.dispose();
     this.gaugeChart?.dispose();
+    this.gpuCpuChart = null;
     this.tpsChart = null;
     this.heatmapChart = null;
     this.gaugeChart = null;

@@ -9,25 +9,44 @@ import type {
   GraphNodeData,
   KafkaEventRecord,
   TelemetrySnapshot,
+  TimeTravelFrame,
   TransactionEvent,
 } from './engine/types.ts';
+import {
+  computeCounterfactualBoundary,
+  type CompiledPolicyRule,
+} from './engine/ruleEngine.ts';
+import { scoreTransactionRisk } from './engine/mlScorer.ts';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
 import { acousticAlerts } from './ui/acousticAlerts.ts';
 import { TransactionTopologyGraph, type GraphSelectionEvent } from './ui/graphCanvas.ts';
 import { AiLabView } from './ui/views/aiLabView.ts';
 import { LedgerView, type LedgerSnapshotPayload } from './ui/views/ledgerView.ts';
+import { RuleStudioView } from './ui/views/ruleStudioView.ts';
 import { TelemetryView } from './ui/views/telemetryView.ts';
 import { WarRoomView } from './ui/views/warRoomView.ts';
 import { AegisXRScene } from './xr/AegisXRScene.ts';
+import { VaultArena3D, type Arena3DSelection } from './xr/VaultArena3D.ts';
 
-type ActiveTab = 'topology' | 'telemetry' | 'ledger' | 'warroom' | 'spatialxr' | 'ailab';
+type CanvasVizMode = '2d' | '3d';
+
+type ActiveTab =
+  | 'topology'
+  | 'rulestudio'
+  | 'telemetry'
+  | 'ledger'
+  | 'warroom'
+  | 'spatialxr'
+  | 'ailab';
 
 interface DashboardState {
   telemetry: TelemetrySnapshot;
   history: TelemetrySnapshot[];
+  timeTravelFrames?: TimeTravelFrame[];
   transactions: TransactionEvent[];
   kafkaEvents: KafkaEventRecord[];
   dossiers: ChargebackDossier[];
+  rules?: CompiledPolicyRule[];
   ledger: LedgerSnapshotPayload;
   hashRing: HashRingNode[];
   rateLimiter: {
@@ -56,27 +75,36 @@ function escapeHtml(text: string): string {
 }
 
 const SCENARIO_META: Array<{ id: ChaosScenario; label: string; desc: string }> = [
-  { id: 'NORMAL_TRAFFIC', label: 'Normal Traffic', desc: 'Baseline 512 TPS global card authorizations' },
-  { id: 'DUPLICATE_RETRY_STORM', label: 'Duplicate Retry Storm', desc: 'Tests Redis Idempotency-Key deduplication' },
-  { id: 'COLLUSION_FRAUD_RING', label: 'Collusion Fraud Ring', desc: 'Triggers Tarjan SCC wash-trading cycle & alerts' },
-  { id: 'CARD_TESTING_BURST', label: 'Card Testing Burst', desc: 'Tests Token Bucket & Sliding Window throttling' },
-  { id: 'POSTGRES_REPLICA_FAILOVER', label: 'Shard Replica Failover', desc: 'Marks shard-pg-03 unhealthy & rebalances ring' },
+  { id: 'NORMAL_TRAFFIC', label: 'Normal Global Traffic', desc: 'Baseline 512 TPS multi-region card authorizations' },
+  { id: 'DUPLICATE_RETRY_STORM', label: 'Duplicate Retry Storm', desc: 'Tests Redis SETNX Idempotency-Key deduplication' },
+  { id: 'COLLUSION_FRAUD_RING', label: 'Synthetic Identity Bust-Out Ring', desc: 'Triggers Tarjan SCC wash-trading cycle & acoustic alerts' },
+  { id: 'CARD_TESTING_BURST', label: 'Geo-Impossible Card-Testing Burst', desc: 'Tests Token Bucket throttling & impossible travel ML' },
+  { id: 'POSTGRES_REPLICA_FAILOVER', label: 'Shard Replica Failover', desc: 'Marks shard-pg-03 unhealthy & rebalances hash ring' },
 ];
 
 class AegisCommandCenter {
   private rootEl: HTMLElement;
   private activeTab: ActiveTab = 'topology';
+  private canvasVizMode: CanvasVizMode = '2d';
+  private inspectorTab: 'forensics' | 'copilot' = 'forensics';
   private inspectorCollapsed = false;
   private chaosDrawerOpen = false;
   private searchOpen = false;
 
   private dashboard: DashboardState | null = null;
+  private timeTravelFrames: TimeTravelFrame[] = [];
+  private streamPaused = false;
+  private scrubIndex: number | null = null;
+
   private graphNodes: GraphNodeData[] = [];
   private graphEdges: GraphEdgeData[] = [];
   private selectedGraphNode: GraphSelectionEvent | null = null;
+  private selected3DEntity: Arena3DSelection | null = null;
   private lastSccCount = 0;
 
   private topologyGraph: TransactionTopologyGraph | null = null;
+  private vaultArena3D: VaultArena3D | null = null;
+  private ruleStudioView!: RuleStudioView;
   private telemetryView!: TelemetryView;
   private ledgerView!: LedgerView;
   private warRoomView!: WarRoomView;
@@ -86,6 +114,11 @@ class AegisCommandCenter {
   private xrScene: AegisXRScene | null = null;
 
   private stageTopologyEl!: HTMLElement;
+  private view2dLayerEl!: HTMLElement;
+  private view3dLayerEl!: HTMLElement;
+  private toolbar2dEl!: HTMLElement;
+  private toolbar3dEl!: HTMLElement;
+  private stageRuleStudioEl!: HTMLElement;
   private stageTelemetryEl!: HTMLElement;
   private stageLedgerEl!: HTMLElement;
   private stageWarRoomEl!: HTMLElement;
@@ -94,12 +127,20 @@ class AegisCommandCenter {
 
   private inspectorDrawerEl!: HTMLElement;
   private inspectorContentEl!: HTMLElement;
+  private copilotPanelEl!: HTMLElement;
+  private copilotLogEl!: HTMLElement;
+  private copilotInputEl!: HTMLInputElement;
   private chaosDrawerEl!: HTMLElement;
   private searchModalEl!: HTMLElement;
   private searchResultsEl!: HTMLElement;
   private searchInputEl!: HTMLInputElement;
   private authBtnEl!: HTMLButtonElement;
   private muteBtnEl!: HTMLButtonElement;
+
+  private timeTravelSliderEl!: HTMLInputElement;
+  private timeTravelPlayBtn!: HTMLButtonElement;
+  private timeTravelBadgeEl!: HTMLElement;
+  private timeTravelSummaryEl!: HTMLElement;
 
   private ws: WebSocket | null = null;
   private currentUser: User | null = null;
@@ -149,6 +190,14 @@ class AegisCommandCenter {
                 <span class="text-slate-400 text-[10px]">AGENTS</span>
                 <span id="kpi-agents" class="ml-1 text-cyan-200 font-semibold">4</span>
               </div>
+              <button type="button" id="kpi-sys-hw" title="Open Official System GPU & CPU Payment Monitor" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/35 whitespace-nowrap transition-colors">
+                <span class="text-slate-400 text-[10px]">CPU/GPU</span>
+                <span id="kpi-hw-val" class="ml-1 text-cyan-300 font-semibold">—</span>
+              </button>
+              <div class="hidden 2xl:block px-2 py-1 rounded-md bg-slate-900/90 border border-cyan-500/30 whitespace-nowrap" title="SHA-256 Ledger Merkle Root Hash">
+                <span class="text-slate-400 text-[10px]">MERKLE</span>
+                <span id="kpi-merkle" class="ml-1 text-emerald-300 font-semibold">—</span>
+              </div>
             </div>
           </div>
 
@@ -175,12 +224,13 @@ class AegisCommandCenter {
         <!-- MAIN WORKSPACE -->
         <div class="flex-1 min-h-0 flex overflow-hidden relative">
           <!-- LEFT NAVIGATION RAIL -->
-          <nav aria-label="Command Center Navigation" class="w-48 lg:w-52 shrink-0 border-r border-cyan-500/15 bg-[#070A11] p-2.5 flex flex-col justify-between">
+          <nav aria-label="Command Center Navigation" class="w-48 lg:w-52 shrink-0 border-r border-cyan-500/15 bg-[#070A11] p-2.5 flex flex-col justify-between overflow-y-auto">
             <div class="space-y-1">
-              ${this.navButton('topology', 'Topology Graph', 'WebGL SCC & Risk')}
+              ${this.navButton('topology', 'Topology Graph', 'Cyber-Financial SCC')}
+              ${this.navButton('rulestudio', 'Rule Studio', 'Neuro-Symbolic 5k')}
               ${this.navButton('telemetry', 'Telemetry & Systems', 'ECharts, Hash & Kafka')}
-              ${this.navButton('ledger', 'ACID Ledger', 'Double-Entry & Replay')}
-              ${this.navButton('warroom', 'Agentic War Room', 'LangGraph & HITL')}
+              ${this.navButton('ledger', 'ACID Ledger', 'Merkle & 50x Storm')}
+              ${this.navButton('warroom', 'Agentic War Room', 'Multimodal & HITL')}
               ${this.navButton('spatialxr', '3D Spatial XR', 'XR Blocks Vault Arena')}
               ${this.navButton('ailab', 'Gemini AI Lab', 'Grounding & Voice')}
             </div>
@@ -203,44 +253,123 @@ class AegisCommandCenter {
 
           <!-- CENTRAL STAGE -->
           <main class="flex-1 min-w-0 min-h-0 relative bg-[#05070B]">
-            <!-- Stage 1: Topology -->
-            <div id="stage-topology" class="h-full w-full relative">
-              <div id="sigma-graph-container" class="h-full w-full"></div>
-              <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-                <div class="aegis-panel rounded-xl px-3 py-2 flex flex-wrap items-center gap-2 pointer-events-auto">
-                  <button type="button" id="btn-graph-all" class="px-2.5 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-xs font-medium">All Entities</button>
-                  <button type="button" id="btn-graph-rings" class="px-2.5 py-1 rounded-md bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 text-slate-300 text-xs font-medium">SCC Rings Only</button>
-                  <button type="button" id="btn-graph-reset" class="px-2.5 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-medium">Reset View</button>
-                  <span id="graph-summary-pill" class="font-mono-num text-[11px] text-slate-400 ml-1">110 nodes • 1 SCC ring</span>
+            <!-- Stage 1: Unified Dual-View Visualizer (2D Forensic Graph + 3D Cyber-Grid Vault Arena) -->
+            <div id="stage-topology" class="h-full w-full relative bg-[#05070B]">
+              <!-- Layer 1: 2D Forensic Entity Graph -->
+              <div id="view-2d-layer" class="h-full w-full relative">
+                <div id="sigma-graph-container" class="h-full w-full"></div>
+              </div>
+
+              <!-- Layer 2: 3D Infrastructure & Vault Arena (Persistent WebGL Canvas — Zero Context Loss) -->
+              <div id="view-3d-layer" class="h-full w-full relative hidden">
+                <canvas id="vault-3d-canvas" data-testid="vault-3d-canvas" class="h-full w-full block"></canvas>
+
+                <!-- Crisp High-Resolution HTML Spatial Telemetry HUD (No backdrop-filter over WebGL) -->
+                <div class="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2">
+                  <div id="hud-3d-telemetry" class="pointer-events-auto rounded-xl px-3 py-2 font-mono-num text-[11px] flex flex-wrap items-center gap-3" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
+                    <div>
+                      <div class="text-[9px] text-slate-400">LIVE TPS</div>
+                      <div id="hud3d-tps" class="text-cyan-300 font-bold text-xs">—</div>
+                    </div>
+                    <div class="h-6 w-px bg-slate-700/70"></div>
+                    <div>
+                      <div class="text-[9px] text-slate-400">p99 LAT</div>
+                      <div id="hud3d-p99" class="text-emerald-300 font-bold text-xs">—</div>
+                    </div>
+                    <div class="h-6 w-px bg-slate-700/70"></div>
+                    <div>
+                      <div class="text-[9px] text-slate-400">SHARDS</div>
+                      <div id="hud3d-shards" class="text-cyan-200 font-bold text-xs">6 / 6</div>
+                    </div>
+                    <div class="h-6 w-px bg-slate-700/70"></div>
+                    <div>
+                      <div class="text-[9px] text-slate-400">SCC RINGS</div>
+                      <div id="hud3d-scc" class="text-rose-400 font-bold text-xs">1</div>
+                    </div>
+                    <div class="h-6 w-px bg-slate-700/70"></div>
+                    <div class="flex items-center gap-1">
+                      <button type="button" data-inspect-3d="VAULT" class="hud3d-pick-btn px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[10px]">Vault</button>
+                      <button type="button" data-inspect-3d="0" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S0</button>
+                      <button type="button" data-inspect-3d="1" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S1</button>
+                      <button type="button" data-inspect-3d="2" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S2</button>
+                      <button type="button" data-inspect-3d="3" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S3</button>
+                      <button type="button" data-inspect-3d="4" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S4</button>
+                      <button type="button" data-inspect-3d="5" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S5</button>
+                    </div>
+                  </div>
+
+                  <div class="rounded-lg px-2.5 py-1.5 font-mono-num text-[10px] text-slate-300 whitespace-nowrap" style="background: rgba(13, 18, 28, 0.85); border: 1px solid rgba(255, 255, 255, 0.14);">
+                    Drag: Orbit • Scroll: Zoom • Click Shard/Vault
+                  </div>
                 </div>
-                <div class="aegis-panel rounded-xl px-3 py-1.5 flex items-center gap-3 text-[11px] font-mono-num pointer-events-auto">
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#00F0FF] inline-block"></span>Cardholder</span>
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#10B981] inline-block"></span>Merchant</span>
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#7C3AED] inline-block"></span>Device</span>
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B] inline-block"></span>IP Subnet</span>
-                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#EF4444] inline-block"></span>SCC Ring</span>
+              </div>
+
+              <!-- Unified Top Overlay Bar (inside 68px safe-zone) -->
+              <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-20">
+                <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+                  <!-- Sleek Segmented Pill Toggle -->
+                  <div id="canvas-mode-switcher" role="tablist" aria-label="Visualization Mode" class="rounded-xl p-1 flex items-center gap-1" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
+                    <button type="button" id="btn-mode-2d" role="tab" aria-selected="true" class="px-2.5 py-1 rounded-lg bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[11px] font-semibold whitespace-nowrap transition-colors">
+                      2D Forensic Entity Graph
+                    </button>
+                    <button type="button" id="btn-mode-3d" role="tab" aria-selected="false" class="px-2.5 py-1 rounded-lg bg-transparent border border-transparent hover:bg-slate-800/80 text-slate-300 text-[11px] font-semibold whitespace-nowrap transition-colors">
+                      3D Infrastructure &amp; Vault Arena
+                    </button>
+                  </div>
+
+                  <!-- 2D Filter Controls -->
+                  <div id="toolbar-2d-controls" class="rounded-xl px-2 py-1 flex items-center gap-1.5" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
+                    <button type="button" id="btn-graph-all" class="px-2 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-medium whitespace-nowrap">All Entities</button>
+                    <button type="button" id="btn-graph-rings" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">SCC Rings Only</button>
+                    <button type="button" id="btn-graph-reset" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Reset View</button>
+                    <span id="graph-summary-pill" class="font-mono-num text-[10.5px] text-slate-400 ml-1 whitespace-nowrap">110N • 1 SCC</span>
+                  </div>
+                </div>
+
+                <!-- Right Side Context Controls (2D Entity Legend vs 3D Arena Actions) -->
+                <div class="pointer-events-auto flex items-center gap-2">
+                  <div id="legend-2d-bar" class="rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10.5px] font-mono-num whitespace-nowrap" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00F0FF] inline-block"></span>Cardholder</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#10B981] inline-block"></span>Merchant</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#8B5CF6] inline-block"></span>Device</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B] inline-block"></span>IP Subnet</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>SCC Ring</span>
+                  </div>
+
+                  <div id="toolbar-3d-controls" class="hidden flex items-center gap-1.5">
+                    <button type="button" id="btn-xr-ring" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-[11px] font-semibold whitespace-nowrap">
+                      Simulate SCC Ring
+                    </button>
+                    <button type="button" id="btn-3d-reset-cam" class="px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">
+                      Reset Camera
+                    </button>
+                    <button type="button" id="btn-xr-sim" class="px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/45 text-cyan-300 text-[11px] font-medium whitespace-nowrap">
+                      Launch XR Simulator
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
+            <!-- Stage 1b: Neuro-Symbolic Rule Studio -->
+            <div id="stage-rulestudio" class="h-full w-full hidden"></div>
             <!-- Stage 2: Telemetry -->
             <div id="stage-telemetry" class="h-full w-full hidden"></div>
             <!-- Stage 3: Ledger -->
             <div id="stage-ledger" class="h-full w-full hidden"></div>
             <!-- Stage 4: War Room -->
             <div id="stage-warroom" class="h-full w-full hidden"></div>
-            <!-- Stage 5: 3D Spatial XR -->
+            <!-- Stage 5: Optional WebXR Simulator Overlay (Launched only on explicit user click) -->
             <div id="stage-spatialxr" class="h-full w-full relative hidden">
               <canvas id="xb-canvas" class="h-full w-full block"></canvas>
-              <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-20">
-                <div class="aegis-panel rounded-xl px-3.5 py-2 pointer-events-auto">
-                  <div class="text-xs font-semibold text-cyan-300">AEGISPAY 3D SPATIAL TOPOLOGY & VAULT ARENA</div>
-                  <div class="text-[11px] text-slate-400">Central ACID Vault Core + 6 Consistent Hashing Shard Towers • XR Blocks WebXR Ready</div>
+              <div class="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none z-20">
+                <div class="rounded-xl px-3.5 py-2 pointer-events-auto" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
+                  <div class="text-xs font-semibold text-cyan-300">WEBXR HEADSET SIMULATOR (XR BLOCKS)</div>
+                  <div class="text-[11px] text-slate-400">Experimental WebXR Passthrough / Simulator Mode</div>
                 </div>
-                <div class="flex items-center gap-2 pointer-events-auto">
-                  <button type="button" id="btn-xr-sim" class="px-3 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/60 text-cyan-300 text-xs font-semibold shadow-lg">Launch XR Simulator</button>
-                  <button type="button" id="btn-xr-ring" class="px-3 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-rose-400/60 text-rose-300 text-xs font-semibold shadow-lg">Simulate SCC Ring</button>
-                </div>
+                <button type="button" id="btn-close-xr-sim" class="pointer-events-auto px-3 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/60 text-cyan-200 text-xs font-semibold">
+                  Return to 3D Cyber-Grid Arena
+                </button>
               </div>
             </div>
             <!-- Stage 6: AI Lab -->
@@ -265,15 +394,59 @@ class AegisCommandCenter {
             </aside>
           </main>
 
-          <!-- RIGHT INSPECTOR & AGENTIC TRACE DRAWER -->
-          <aside id="inspector-drawer" class="w-80 lg:w-88 shrink-0 border-l border-cyan-500/15 bg-[#070A11] flex flex-col overflow-hidden">
-            <div class="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
-              <span class="text-xs font-semibold tracking-wide text-cyan-300">FORENSIC & SHAP INSPECTOR</span>
-              <span class="font-mono-num text-[10px] text-slate-500">LIVE ML + GRAPH</span>
+          <!-- RIGHT INSPECTOR & GEMINI WAR-ROOM CO-PILOT DRAWER -->
+          <aside id="inspector-drawer" class="w-80 lg:w-96 shrink-0 border-l border-cyan-500/15 bg-[#070A11] flex flex-col overflow-hidden">
+            <div class="px-2.5 py-2 border-b border-slate-800 flex items-center gap-1.5">
+              <button type="button" id="btn-tab-forensics" class="flex-1 px-2 py-1.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-semibold whitespace-nowrap">
+                Forensics & What-If
+              </button>
+              <button type="button" id="btn-tab-copilot" class="flex-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold whitespace-nowrap">
+                Gemini Co-Pilot
+              </button>
             </div>
             <div id="inspector-content" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs"></div>
+            <div id="copilot-panel" class="hidden flex-1 flex flex-col overflow-hidden p-3 space-y-2.5 text-xs">
+              <div class="text-[11px] text-slate-400">
+                Agentic War-Room Co-Pilot with 5 wired tools: <span class="font-mono-num text-cyan-300">isolateGraphNode</span>, <span class="font-mono-num text-cyan-300">runCycleDetection</span>, <span class="font-mono-num text-cyan-300">simulateAttackScenario</span>, <span class="font-mono-num text-cyan-300">compileAndBacktestRule</span>, <span class="font-mono-num text-cyan-300">executeEscrowHold</span>.
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" data-copilot-cmd="Isolate node CH-0001 on the graph" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-200">Isolate CH-0001</button>
+                <button type="button" data-copilot-cmd="Run Tarjan SCC cycle detection and filter rings only" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-rose-200">Run SCC Detection</button>
+                <button type="button" data-copilot-cmd="Simulate synthetic identity bust-out collusion ring attack" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-violet-200">Simulate Bust-Out Ring</button>
+                <button type="button" data-copilot-cmd="Compile and backtest rule: Escrow hold >= $2,000 on high-risk crypto MCC" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200">Compile Crypto Rule</button>
+                <button type="button" data-copilot-cmd="Execute escrow hold of $2400 on CH-0002 at M-VORTEX-FX" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-200">Hold $2,400 CH-0002</button>
+              </div>
+              <div id="copilot-log" class="flex-1 overflow-y-auto space-y-2 bg-slate-950/85 border border-slate-800 rounded-lg p-2.5 font-mono-num text-[11px]">
+                <div class="text-slate-400">Co-Pilot armed. Issue a natural-language command or click a quick tool chip above.</div>
+              </div>
+              <div class="space-y-1.5 pt-1">
+                <div class="flex gap-1.5">
+                  <input id="copilot-input" type="text" placeholder="Command the graph, rules, or ledger..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400/70" />
+                  <button type="button" id="btn-copilot-voice" title="Voice command (Web Speech API)" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs">Mic</button>
+                </div>
+                <div class="flex gap-1.5">
+                  <button type="button" id="btn-copilot-gemini" class="flex-1 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Ask Gemini</button>
+                  <button type="button" id="btn-copilot-local" class="flex-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Run Local Tool</button>
+                </div>
+              </div>
+            </div>
           </aside>
         </div>
+
+        <!-- BOTTOM TIME-TRAVEL SCRUB BAR -->
+        <footer class="h-11 shrink-0 border-t border-cyan-500/20 bg-[#080C14] px-3 flex items-center gap-3 z-30 font-mono-num text-[11px]">
+          <button type="button" id="btn-tt-play" class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 text-[11px] font-semibold shrink-0">
+            Pause Live
+          </button>
+          <span id="tt-mode-badge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold shrink-0">LIVE</span>
+          <div class="flex items-center gap-2 w-48 lg:w-64 shrink-0">
+            <span class="text-[10px] text-slate-500">TIME-TRAVEL</span>
+            <input id="tt-slider" type="range" min="0" max="0" value="0" aria-label="Time-travel historical telemetry scrubber" class="flex-1 accent-cyan-400 cursor-pointer" />
+          </div>
+          <div id="tt-summary" class="flex-1 truncate text-slate-300">
+            Streaming live Kafka telemetry & SHA-256 Merkle ledger snapshots...
+          </div>
+        </footer>
 
         <!-- CMD+K SEARCH MODAL -->
         <div id="cmdk-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-start justify-center pt-20 px-4">
@@ -289,6 +462,11 @@ class AegisCommandCenter {
     `;
 
     this.stageTopologyEl = this.rootEl.querySelector('#stage-topology')!;
+    this.view2dLayerEl = this.rootEl.querySelector('#view-2d-layer')!;
+    this.view3dLayerEl = this.rootEl.querySelector('#view-3d-layer')!;
+    this.toolbar2dEl = this.rootEl.querySelector('#toolbar-2d-controls')!;
+    this.toolbar3dEl = this.rootEl.querySelector('#toolbar-3d-controls')!;
+    this.stageRuleStudioEl = this.rootEl.querySelector('#stage-rulestudio')!;
     this.stageTelemetryEl = this.rootEl.querySelector('#stage-telemetry')!;
     this.stageLedgerEl = this.rootEl.querySelector('#stage-ledger')!;
     this.stageWarRoomEl = this.rootEl.querySelector('#stage-warroom')!;
@@ -297,12 +475,20 @@ class AegisCommandCenter {
 
     this.inspectorDrawerEl = this.rootEl.querySelector('#inspector-drawer')!;
     this.inspectorContentEl = this.rootEl.querySelector('#inspector-content')!;
+    this.copilotPanelEl = this.rootEl.querySelector('#copilot-panel')!;
+    this.copilotLogEl = this.rootEl.querySelector('#copilot-log')!;
+    this.copilotInputEl = this.rootEl.querySelector('#copilot-input') as HTMLInputElement;
     this.chaosDrawerEl = this.rootEl.querySelector('#chaos-drawer')!;
     this.searchModalEl = this.rootEl.querySelector('#cmdk-modal')!;
     this.searchResultsEl = this.rootEl.querySelector('#cmdk-results')!;
     this.searchInputEl = this.rootEl.querySelector('#cmdk-input') as HTMLInputElement;
     this.authBtnEl = this.rootEl.querySelector('#btn-google-auth') as HTMLButtonElement;
     this.muteBtnEl = this.rootEl.querySelector('#btn-mute-audio') as HTMLButtonElement;
+
+    this.timeTravelSliderEl = this.rootEl.querySelector('#tt-slider') as HTMLInputElement;
+    this.timeTravelPlayBtn = this.rootEl.querySelector('#btn-tt-play') as HTMLButtonElement;
+    this.timeTravelBadgeEl = this.rootEl.querySelector('#tt-mode-badge')!;
+    this.timeTravelSummaryEl = this.rootEl.querySelector('#tt-summary')!;
   }
 
   private navButton(tab: ActiveTab, title: string, subtitle: string): string {
@@ -323,8 +509,21 @@ class AegisCommandCenter {
     const sigmaContainer = this.rootEl.querySelector('#sigma-graph-container') as HTMLElement;
     this.topologyGraph = new TransactionTopologyGraph(sigmaContainer, (sel) => {
       this.selectedGraphNode = sel;
+      if (sel) this.selected3DEntity = null;
       this.renderInspector();
     });
+
+    const vault3dCanvas = this.rootEl.querySelector('#vault-3d-canvas') as HTMLCanvasElement;
+    this.vaultArena3D = new VaultArena3D(vault3dCanvas, (selection) => {
+      this.selected3DEntity = selection;
+      if (selection) this.selectedGraphNode = null;
+      this.renderInspector();
+    });
+
+    this.ruleStudioView = new RuleStudioView(async () => {
+      await this.refreshDashboard();
+    });
+    this.stageRuleStudioEl.appendChild(this.ruleStudioView.root);
 
     this.telemetryView = new TelemetryView(async (nodeId) => {
       await fetch('/api/hash-ring/toggle', {
@@ -359,22 +558,64 @@ class AegisCommandCenter {
       });
     });
 
+    const setGraphFilterBtnState = (ringsOnly: boolean) => {
+      const allBtn = this.rootEl.querySelector('#btn-graph-all');
+      const ringsBtn = this.rootEl.querySelector('#btn-graph-rings');
+      if (allBtn) {
+        allBtn.className = ringsOnly
+          ? 'px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap'
+          : 'px-2 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-medium whitespace-nowrap';
+      }
+      if (ringsBtn) {
+        ringsBtn.className = ringsOnly
+          ? 'px-2 py-1 rounded-md bg-rose-500/25 border border-rose-400/60 text-rose-200 text-[11px] font-medium whitespace-nowrap'
+          : 'px-2 py-1 rounded-md bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap';
+      }
+    };
+
     this.rootEl.querySelector('#btn-graph-all')?.addEventListener('click', () => {
       this.topologyGraph?.setRingOnlyFilter(false);
+      setGraphFilterBtnState(false);
     });
     this.rootEl.querySelector('#btn-graph-rings')?.addEventListener('click', () => {
       this.topologyGraph?.setRingOnlyFilter(true);
+      setGraphFilterBtnState(true);
     });
     this.rootEl.querySelector('#btn-graph-reset')?.addEventListener('click', () => {
       this.topologyGraph?.resetCamera();
+      setGraphFilterBtnState(false);
       this.selectedGraphNode = null;
       this.renderInspector();
+    });
+
+    this.rootEl.querySelector('#btn-mode-2d')?.addEventListener('click', () => {
+      this.setCanvasMode('2d');
+    });
+    this.rootEl.querySelector('#btn-mode-3d')?.addEventListener('click', () => {
+      this.setCanvasMode('3d');
+    });
+    this.rootEl.querySelector('#kpi-sys-hw')?.addEventListener('click', () => {
+      this.switchTab('telemetry');
+    });
+    this.rootEl.querySelector('#btn-3d-reset-cam')?.addEventListener('click', () => {
+      this.vaultArena3D?.resetCamera();
+    });
+    this.rootEl.querySelectorAll('.hud3d-pick-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-inspect-3d');
+        if (target === 'VAULT') {
+          this.vaultArena3D?.selectVault();
+        } else if (target !== null) {
+          this.vaultArena3D?.selectShardByIndex(Number(target));
+        }
+      });
     });
 
     this.rootEl.querySelector('#btn-toggle-inspector')?.addEventListener('click', () => {
       this.inspectorCollapsed = !this.inspectorCollapsed;
       this.inspectorDrawerEl.classList.toggle('hidden', this.inspectorCollapsed);
       this.topologyGraph?.resize();
+      this.vaultArena3D?.resize();
       this.telemetryView.resize();
     });
 
@@ -426,7 +667,14 @@ class AegisCommandCenter {
     });
 
     this.rootEl.querySelector('#btn-xr-sim')?.addEventListener('click', () => {
-      void xb.core?.startSimulator?.();
+      this.openXrSimulatorOverlay();
+    });
+
+    this.rootEl.querySelector('#btn-close-xr-sim')?.addEventListener('click', () => {
+      this.stageSpatialXrEl.classList.add('hidden');
+      this.xrScene?.setActiveInViewport(false);
+      this.stageTopologyEl.classList.remove('hidden');
+      this.setCanvasMode('3d');
     });
 
     this.rootEl.querySelector('#btn-xr-ring')?.addEventListener('click', async () => {
@@ -441,14 +689,193 @@ class AegisCommandCenter {
 
     window.addEventListener('resize', () => {
       this.topologyGraph?.resize();
+      this.vaultArena3D?.resize();
       this.telemetryView.resize();
-      if (this.xrInitialized && this.activeTab === 'spatialxr') {
+      if (this.xrInitialized && !this.stageSpatialXrEl.classList.contains('hidden')) {
         const rect = this.stageSpatialXrEl.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           xb.core?.renderer?.setSize(rect.width, rect.height, false);
         }
       }
     });
+
+    // Right Inspector Tabs (Forensics & What-If | Gemini Co-Pilot)
+    this.rootEl.querySelector('#btn-tab-forensics')?.addEventListener('click', () => {
+      this.switchInspectorTab('forensics');
+    });
+    this.rootEl.querySelector('#btn-tab-copilot')?.addEventListener('click', () => {
+      this.switchInspectorTab('copilot');
+    });
+
+    // Co-Pilot quick command chips & buttons
+    this.rootEl.querySelectorAll('.cp-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const cmd = chip.getAttribute('data-copilot-cmd') ?? '';
+        if (!cmd) return;
+        this.copilotInputEl.value = cmd;
+        void this.sendCopilotCommand('/api/copilot/local-command', cmd);
+      });
+    });
+
+    this.rootEl.querySelector('#btn-copilot-gemini')?.addEventListener('click', () => {
+      const cmd = this.copilotInputEl.value.trim();
+      if (cmd) void this.sendCopilotCommand('/api/ai/copilot', cmd);
+    });
+    this.rootEl.querySelector('#btn-copilot-local')?.addEventListener('click', () => {
+      const cmd = this.copilotInputEl.value.trim();
+      if (cmd) void this.sendCopilotCommand('/api/copilot/local-command', cmd);
+    });
+    this.copilotInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const cmd = this.copilotInputEl.value.trim();
+        if (cmd) void this.sendCopilotCommand('/api/copilot/local-command', cmd);
+      }
+    });
+
+    this.rootEl.querySelector('#btn-copilot-voice')?.addEventListener('click', () => {
+      const SpeechRec =
+        (window as unknown as { SpeechRecognition?: new () => SpeechRecognition; webkitSpeechRecognition?: new () => SpeechRecognition })
+          .SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognition }).webkitSpeechRecognition;
+      if (!SpeechRec) {
+        this.appendCopilotLog('system', 'Web Speech API unavailable in this browser context. Type a command or use quick chips.');
+        return;
+      }
+      const rec = new SpeechRec();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      this.appendCopilotLog('system', 'Listening for voice command...');
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
+        if (transcript) {
+          this.copilotInputEl.value = transcript;
+          void this.sendCopilotCommand('/api/ai/copilot', transcript);
+        }
+      };
+      rec.onerror = () => {
+        this.appendCopilotLog('system', 'Voice capture cancelled or microphone permission unavailable.');
+      };
+      rec.start();
+    });
+
+    // Bottom Time-Travel Scrub Bar
+    this.timeTravelPlayBtn.addEventListener('click', () => {
+      if (this.streamPaused || this.scrubIndex !== null) {
+        this.streamPaused = false;
+        this.scrubIndex = null;
+        this.renderTimeTravelBar();
+        if (this.dashboard) this.applyDashboard(this.dashboard);
+      } else {
+        this.streamPaused = true;
+        this.scrubIndex = Math.max(0, this.timeTravelFrames.length - 1);
+        this.renderTimeTravelBar();
+      }
+    });
+
+    this.timeTravelSliderEl.addEventListener('input', () => {
+      const idx = Number(this.timeTravelSliderEl.value);
+      this.streamPaused = true;
+      this.scrubIndex = idx;
+      this.renderTimeTravelBar();
+      const frame = this.timeTravelFrames[idx];
+      if (frame) {
+        this.applyTimeTravelFrameToHeader(frame);
+      }
+    });
+  }
+
+  private switchInspectorTab(tab: 'forensics' | 'copilot'): void {
+    this.inspectorTab = tab;
+    const forBtn = this.rootEl.querySelector('#btn-tab-forensics');
+    const copBtn = this.rootEl.querySelector('#btn-tab-copilot');
+    this.inspectorContentEl.classList.toggle('hidden', tab !== 'forensics');
+    this.copilotPanelEl.classList.toggle('hidden', tab !== 'copilot');
+    if (forBtn) {
+      forBtn.className =
+        tab === 'forensics'
+          ? 'flex-1 px-2 py-1.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-semibold whitespace-nowrap'
+          : 'flex-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold whitespace-nowrap';
+    }
+    if (copBtn) {
+      copBtn.className =
+        tab === 'copilot'
+          ? 'flex-1 px-2 py-1.5 rounded-md bg-violet-500/25 border border-violet-400/55 text-violet-200 text-[11px] font-semibold whitespace-nowrap'
+          : 'flex-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold whitespace-nowrap';
+    }
+  }
+
+  private appendCopilotLog(role: 'user' | 'assistant' | 'tool' | 'error' | 'system', message: string): void {
+    const color =
+      role === 'user'
+        ? 'text-cyan-300'
+        : role === 'tool'
+          ? 'text-emerald-300'
+          : role === 'error'
+            ? 'text-rose-400'
+            : role === 'system'
+              ? 'text-amber-300'
+              : 'text-slate-200';
+    const prefix =
+      role === 'user'
+        ? 'ANALYST >'
+        : role === 'tool'
+          ? 'TOOL EXEC >'
+          : role === 'error'
+            ? 'ERROR >'
+            : role === 'system'
+              ? 'SYS >'
+              : 'CO-PILOT >';
+    const div = document.createElement('div');
+    div.className = `border-b border-slate-800/70 pb-1.5 ${color}`;
+    div.innerHTML = `<span class="text-[10px] opacity-75 mr-1">${prefix}</span>${escapeHtml(message)}`;
+    this.copilotLogEl.appendChild(div);
+    this.copilotLogEl.scrollTop = this.copilotLogEl.scrollHeight;
+  }
+
+  private async sendCopilotCommand(endpoint: string, prompt: string): Promise<void> {
+    this.appendCopilotLog('user', prompt);
+    this.copilotInputEl.value = '';
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        this.appendCopilotLog('error', data.error || 'Co-Pilot execution failed');
+        return;
+      }
+      if (data.text) {
+        this.appendCopilotLog('assistant', `[${data.engine}] ${data.text}`);
+      }
+      const executed = (data.executedResults ?? []) as Array<{
+        name: string;
+        summary: string;
+        uiAction?: Record<string, unknown>;
+      }>;
+      for (const item of executed) {
+        this.appendCopilotLog('tool', `${item.name}: ${item.summary}`);
+        const act = item.uiAction;
+        if (act?.type === 'isolateGraphNode' && typeof act.nodeId === 'string') {
+          this.switchTab('topology');
+          this.topologyGraph?.selectNode(act.nodeId);
+        } else if (act?.type === 'runCycleDetection') {
+          this.switchTab('topology');
+          await this.refreshGraph();
+          this.topologyGraph?.setRingOnlyFilter(Boolean(act.filterRingsOnly));
+        } else if (act?.type === 'simulateAttackScenario') {
+          await this.refreshGraph();
+        } else if (act?.type === 'compileAndBacktestRule') {
+          this.switchTab('rulestudio');
+        }
+      }
+      if (data.dashboard) {
+        this.applyDashboard(data.dashboard as DashboardState);
+      }
+    } catch (error) {
+      this.appendCopilotLog('error', error instanceof Error ? error.message : String(error));
+    }
   }
 
   private bindAuth(): void {
@@ -469,36 +896,94 @@ class AegisCommandCenter {
     });
   }
 
-  private switchTab(tab: ActiveTab): void {
-    this.activeTab = tab;
-    this.stageTopologyEl.classList.toggle('hidden', tab !== 'topology');
-    this.stageTelemetryEl.classList.toggle('hidden', tab !== 'telemetry');
-    this.stageLedgerEl.classList.toggle('hidden', tab !== 'ledger');
-    this.stageWarRoomEl.classList.toggle('hidden', tab !== 'warroom');
-    this.stageSpatialXrEl.classList.toggle('hidden', tab !== 'spatialxr');
-    this.stageAiLabEl.classList.toggle('hidden', tab !== 'ailab');
+  private setCanvasMode(mode: CanvasVizMode): void {
+    this.canvasVizMode = mode;
+    const is3d = mode === '3d';
+    this.view2dLayerEl.classList.toggle('hidden', is3d);
+    this.view3dLayerEl.classList.toggle('hidden', !is3d);
+    this.toolbar2dEl.classList.toggle('hidden', is3d);
+    this.rootEl.querySelector('#legend-2d-bar')?.classList.toggle('hidden', is3d);
+    this.toolbar3dEl.classList.toggle('hidden', !is3d);
 
+    const btn2d = this.rootEl.querySelector('#btn-mode-2d');
+    const btn3d = this.rootEl.querySelector('#btn-mode-3d');
+    if (btn2d) {
+      btn2d.setAttribute('aria-selected', is3d ? 'false' : 'true');
+      btn2d.className = !is3d
+        ? 'px-2.5 py-1 rounded-lg bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[11px] font-semibold whitespace-nowrap transition-colors'
+        : 'px-2.5 py-1 rounded-lg bg-transparent border border-transparent hover:bg-slate-800/80 text-slate-300 text-[11px] font-semibold whitespace-nowrap transition-colors';
+    }
+    if (btn3d) {
+      btn3d.setAttribute('aria-selected', is3d ? 'true' : 'false');
+      btn3d.className = is3d
+        ? 'px-2.5 py-1 rounded-lg bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[11px] font-semibold whitespace-nowrap transition-colors'
+        : 'px-2.5 py-1 rounded-lg bg-transparent border border-transparent hover:bg-slate-800/80 text-slate-300 text-[11px] font-semibold whitespace-nowrap transition-colors';
+    }
+
+    // Keep Left Rail active highlight in lockstep with unified 2D / 3D mode
+    if (this.activeTab === 'topology' || this.activeTab === 'spatialxr') {
+      this.activeTab = is3d ? 'spatialxr' : 'topology';
+      this.updateLeftRailHighlight();
+    }
+
+    const stageVisible = !this.stageTopologyEl.classList.contains('hidden');
+    if (is3d && stageVisible) {
+      this.sync3DArena();
+      requestAnimationFrame(() => {
+        this.vaultArena3D?.setVisible(true);
+      });
+    } else {
+      this.vaultArena3D?.setVisible(false);
+      if (stageVisible) {
+        requestAnimationFrame(() => this.topologyGraph?.resize());
+      }
+    }
+  }
+
+  private updateLeftRailHighlight(): void {
     this.rootEl.querySelectorAll('.nav-tab-btn').forEach((btn) => {
-      const active = btn.getAttribute('data-nav-tab') === tab;
+      const active = btn.getAttribute('data-nav-tab') === this.activeTab;
       btn.className = `nav-tab-btn w-full text-left px-3 py-2 rounded-lg border transition-colors ${
         active
           ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200'
           : 'bg-transparent border-transparent hover:bg-slate-900/80 text-slate-300'
       }`;
     });
+  }
+
+  private switchTab(tab: ActiveTab): void {
+    this.activeTab = tab;
+    const isUnifiedCanvas = tab === 'topology' || tab === 'spatialxr';
+    this.stageTopologyEl.classList.toggle('hidden', !isUnifiedCanvas);
+    this.stageRuleStudioEl.classList.toggle('hidden', tab !== 'rulestudio');
+    this.stageTelemetryEl.classList.toggle('hidden', tab !== 'telemetry');
+    this.stageLedgerEl.classList.toggle('hidden', tab !== 'ledger');
+    this.stageWarRoomEl.classList.toggle('hidden', tab !== 'warroom');
+    this.stageSpatialXrEl.classList.add('hidden');
+    this.stageAiLabEl.classList.toggle('hidden', tab !== 'ailab');
+    this.xrScene?.setActiveInViewport(false);
+
+    this.updateLeftRailHighlight();
 
     if (tab === 'topology') {
-      requestAnimationFrame(() => this.topologyGraph?.resize());
-    } else if (tab === 'telemetry') {
-      requestAnimationFrame(() => this.telemetryView.onShow());
+      this.setCanvasMode('2d');
     } else if (tab === 'spatialxr') {
-      this.ensureXrInitialized();
-      this.xrScene?.setActiveInViewport(true);
+      this.setCanvasMode('3d');
+    } else {
+      this.vaultArena3D?.setVisible(false);
+      if (tab === 'telemetry') {
+        requestAnimationFrame(() => this.telemetryView.onShow());
+      }
     }
+  }
 
-    if (tab !== 'spatialxr') {
-      this.xrScene?.setActiveInViewport(false);
-    }
+  private openXrSimulatorOverlay(): void {
+    this.vaultArena3D?.setVisible(false);
+    this.stageTopologyEl.classList.add('hidden');
+    this.stageSpatialXrEl.classList.remove('hidden');
+    this.ensureXrInitialized();
+    this.xrScene?.setActiveInViewport(true);
+    void xb.core?.startSimulator?.();
   }
 
   private ensureXrInitialized(): void {
@@ -557,12 +1042,58 @@ class AegisCommandCenter {
     this.topologyGraph?.updateData(data.nodes, data.edges);
     const pill = this.rootEl.querySelector('#graph-summary-pill');
     if (pill) {
-      pill.textContent = `${data.nodes.length} nodes • ${data.edges.length} edges • ${data.sccs.length} SCC ring(s)`;
+      pill.textContent = `${data.nodes.length}N • ${data.edges.length}E • ${data.sccs.length} SCC`;
+    }
+  }
+
+  private applyTimeTravelFrameToHeader(frame: TimeTravelFrame): void {
+    const setText = (id: string, val: string) => {
+      const el = this.rootEl.querySelector(id);
+      if (el) el.textContent = val;
+    };
+    setText('#kpi-tps', `${frame.liveTps}`);
+    setText('#kpi-p99', `${frame.p99LatencyMs.toFixed(1)}ms`);
+    setText('#kpi-cache', `${frame.cacheHitRatePct.toFixed(1)}%`);
+    setText('#kpi-prevented', `$${frame.preventedFraudUsd.toLocaleString()}`);
+    setText('#kpi-merkle', `${frame.merkleRootHash.slice(0, 10)}…`);
+    setText('#rail-scenario', frame.scenario.replace(/_/g, ' '));
+    setText('#rail-scc', String(frame.sccRingCount));
+  }
+
+  private renderTimeTravelBar(): void {
+    const count = this.timeTravelFrames.length;
+    const maxIdx = Math.max(0, count - 1);
+    this.timeTravelSliderEl.max = String(maxIdx);
+    const activeIdx = this.scrubIndex !== null ? Math.min(this.scrubIndex, maxIdx) : maxIdx;
+    this.timeTravelSliderEl.value = String(activeIdx);
+
+    const isReplay = this.streamPaused || this.scrubIndex !== null;
+    this.timeTravelPlayBtn.textContent = isReplay ? 'Resume Live' : 'Pause Live';
+    this.timeTravelBadgeEl.textContent = isReplay ? 'REPLAY' : 'LIVE';
+    this.timeTravelBadgeEl.className = isReplay
+      ? 'px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-amber-300 text-[10px] font-bold shrink-0'
+      : 'px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold shrink-0';
+
+    const frame = this.timeTravelFrames[activeIdx];
+    if (frame) {
+      const tStr = new Date(frame.timestamp).toLocaleTimeString();
+      this.timeTravelSummaryEl.innerHTML = `
+        <span class="text-cyan-300">Offset #${frame.kafkaOffset}</span>
+        • <span class="text-slate-400">${tStr}</span>
+        • Merkle <span class="text-emerald-300">${escapeHtml(frame.merkleRootHash.slice(0, 10))}…</span>
+        • TPS <span class="text-slate-100">${frame.liveTps}</span>
+        • Ledger <span class="text-cyan-200">$${(frame.totalDebitsCents / 100).toLocaleString()}</span>
+        • <span class="text-violet-300">${escapeHtml(frame.topTxSummary)}</span>
+      `;
     }
   }
 
   private applyDashboard(data: DashboardState): void {
     this.dashboard = data;
+    if (Array.isArray(data.timeTravelFrames) && data.timeTravelFrames.length > 0) {
+      this.timeTravelFrames = data.timeTravelFrames;
+    }
+
     const t = data.telemetry;
 
     if (t.sccRingCount > this.lastSccCount && this.lastSccCount > 0) {
@@ -570,18 +1101,35 @@ class AegisCommandCenter {
     }
     this.lastSccCount = t.sccRingCount;
 
-    const setText = (id: string, val: string) => {
-      const el = this.rootEl.querySelector(id);
-      if (el) el.textContent = val;
-    };
-    setText('#kpi-tps', `${t.liveTps}`);
-    setText('#kpi-p99', `${t.p99LatencyMs.toFixed(1)}ms`);
-    setText('#kpi-cache', `${t.cacheHitRatePct.toFixed(1)}%`);
-    setText('#kpi-prevented', `$${t.preventedFraudUsd.toLocaleString()}`);
-    setText('#kpi-agents', `${t.activeAgents}`);
-    setText('#rail-scenario', t.scenario.replace(/_/g, ' '));
-    setText('#rail-ledger', t.ledgerBalanced ? 'BALANCED' : 'ALERT');
-    setText('#rail-scc', String(t.sccRingCount));
+    if (!this.streamPaused && this.scrubIndex === null) {
+      const setText = (id: string, val: string) => {
+        const el = this.rootEl.querySelector(id);
+        if (el) el.textContent = val;
+      };
+      setText('#kpi-tps', `${t.liveTps}`);
+      setText('#kpi-p99', `${t.p99LatencyMs.toFixed(1)}ms`);
+      setText('#kpi-cache', `${t.cacheHitRatePct.toFixed(1)}%`);
+      setText('#kpi-prevented', `$${t.preventedFraudUsd.toLocaleString()}`);
+      setText('#kpi-agents', `${t.activeAgents}`);
+      setText('#kpi-hw-val', `${Math.round(t.cpuUsagePct ?? 0)}%/${Math.round(t.gpuUsagePct ?? 0)}%`);
+      setText('#kpi-merkle', `${(t.merkleRootHash ?? '').slice(0, 10)}…`);
+      setText('#rail-scenario', t.scenario.replace(/_/g, ' '));
+      setText('#rail-ledger', t.ledgerBalanced ? 'BALANCED' : 'ALERT');
+      setText('#rail-scc', String(t.sccRingCount));
+
+      // Sync crisp 3D Spatial HUD overlay values
+      const healthyShards = data.hashRing.filter((s) => s.healthy).length;
+      setText('#hud3d-tps', `${t.liveTps.toLocaleString()}`);
+      setText('#hud3d-p99', `${t.p99LatencyMs.toFixed(1)} ms`);
+      setText('#hud3d-shards', `${healthyShards} / ${data.hashRing.length}`);
+      setText('#hud3d-scc', String(t.sccRingCount));
+    }
+
+    this.renderTimeTravelBar();
+
+    if (Array.isArray(data.rules)) {
+      this.ruleStudioView.update(data.rules);
+    }
 
     this.telemetryView.update({
       telemetry: t,
@@ -594,8 +1142,27 @@ class AegisCommandCenter {
 
     this.ledgerView.update(data.ledger);
     this.warRoomView.update(data.dossiers, data.transactions);
+    this.sync3DArena();
     this.syncXrScene();
     this.renderInspector();
+  }
+
+  private sync3DArena(): void {
+    if (!this.vaultArena3D || !this.dashboard) return;
+    const t = this.dashboard.telemetry;
+    this.vaultArena3D.updateFromTelemetry({
+      tps: t.liveTps,
+      p99Ms: t.p99LatencyMs,
+      sccRings: t.sccRingCount,
+      balanced: t.ledgerBalanced,
+      scenario: t.scenario,
+      merkleRootHash: t.merkleRootHash,
+      totalDebitsCents: t.totalDebitsCents,
+      totalCreditsCents: t.totalCreditsCents,
+      kafkaLag: t.kafkaLag,
+      activePublishedRules: t.activePublishedRules,
+      shards: this.dashboard.hashRing,
+    });
   }
 
   private syncXrScene(): void {
@@ -623,6 +1190,8 @@ class AegisCommandCenter {
           latestTransaction?: TransactionEvent;
           latestKafka?: KafkaEventRecord;
           latestDossier?: ChargebackDossier;
+          latestTimeTravelFrame?: TimeTravelFrame | null;
+          rules?: CompiledPolicyRule[];
           hashRing?: HashRingNode[];
           rateLimiter?: DashboardState['rateLimiter'];
         };
@@ -631,6 +1200,13 @@ class AegisCommandCenter {
         } else if (msg.type === 'tick' && this.dashboard && msg.telemetry) {
           this.dashboard.telemetry = msg.telemetry;
           this.dashboard.history = [...this.dashboard.history.slice(-59), msg.telemetry];
+          if (msg.latestTimeTravelFrame) {
+            this.timeTravelFrames = [...this.timeTravelFrames.slice(-39), msg.latestTimeTravelFrame];
+            this.dashboard.timeTravelFrames = this.timeTravelFrames;
+          }
+          if (Array.isArray(msg.rules)) {
+            this.dashboard.rules = msg.rules;
+          }
           if (msg.latestTransaction) {
             this.dashboard.transactions = [
               msg.latestTransaction,
@@ -679,7 +1255,92 @@ class AegisCommandCenter {
         <div id="path-trace-output" class="text-[11px] font-mono-num text-slate-400"></div>
       </div>
       <div id="inspector-ml-slot"></div>
+      <div class="bg-slate-950/85 border border-violet-500/30 rounded-lg p-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-mono-num text-violet-300 font-semibold">COUNTERFACTUAL "WHAT-IF" SLIDERS</span>
+          <span id="cf-score-pill" class="px-1.5 py-0.5 rounded font-mono-num text-[10.5px] bg-amber-500/20 text-amber-300 border border-amber-500/40">—</span>
+        </div>
+        <div class="space-y-2 font-mono-num text-[10.5px]">
+          <label class="block">
+            <div class="flex justify-between text-slate-300 mb-0.5">
+              <span>Device Velocity (1h)</span>
+              <span id="cf-vel-val" class="text-cyan-300">7 tx/hr</span>
+            </div>
+            <input id="cf-vel" type="range" min="0" max="20" step="1" value="7" class="w-full accent-cyan-400" />
+          </label>
+          <label class="block">
+            <div class="flex justify-between text-slate-300 mb-0.5">
+              <span>Geo-Travel Distance</span>
+              <span id="cf-geo-val" class="text-cyan-300">1,800 km</span>
+            </div>
+            <input id="cf-geo" type="range" min="0" max="10000" step="100" value="1800" class="w-full accent-cyan-400" />
+          </label>
+          <label class="block">
+            <div class="flex justify-between text-slate-300 mb-0.5">
+              <span>Merchant MCC Risk Prior</span>
+              <span id="cf-mcc-val" class="text-cyan-300">62%</span>
+            </div>
+            <input id="cf-mcc" type="range" min="5" max="95" step="1" value="62" class="w-full accent-violet-400" />
+          </label>
+          <label class="block">
+            <div class="flex justify-between text-slate-300 mb-0.5">
+              <span>Transaction Amount</span>
+              <span id="cf-amt-val" class="text-cyan-300">$2,200</span>
+            </div>
+            <input id="cf-amt" type="range" min="50" max="10000" step="50" value="2200" class="w-full accent-violet-400" />
+          </label>
+        </div>
+        <div id="cf-boundary-out" class="p-2 rounded bg-slate-900/90 border border-slate-800 text-[11px] font-mono-num text-slate-200 leading-snug"></div>
+      </div>
     `;
+
+    const recomputeWhatIf = () => {
+      const vel = Number((this.inspectorContentEl.querySelector('#cf-vel') as HTMLInputElement).value);
+      const geo = Number((this.inspectorContentEl.querySelector('#cf-geo') as HTMLInputElement).value);
+      const mcc = Number((this.inspectorContentEl.querySelector('#cf-mcc') as HTMLInputElement).value) / 100;
+      const amt = Number((this.inspectorContentEl.querySelector('#cf-amt') as HTMLInputElement).value);
+
+      const setLbl = (sel: string, txt: string) => {
+        const el = this.inspectorContentEl.querySelector(sel);
+        if (el) el.textContent = txt;
+      };
+      setLbl('#cf-vel-val', `${vel} tx/hr`);
+      setLbl('#cf-geo-val', `${geo.toLocaleString()} km`);
+      setLbl('#cf-mcc-val', `${Math.round(mcc * 100)}%`);
+      setLbl('#cf-amt-val', `$${amt.toLocaleString()}`);
+
+      const features = {
+        amountUsd: amt,
+        deviceVelocity1h: vel,
+        geoDistanceKm: geo,
+        timeDeltaHours: 1,
+        sharedDevicesCount: vel >= 10 ? 3 : 1,
+        mccRiskPrior: mcc,
+        cardTestingBurstScore: amt < 100 && vel >= 12 ? 0.85 : 0.1,
+        inFraudRing: false,
+      };
+      const scored = scoreTransactionRisk(features);
+      const cf = computeCounterfactualBoundary(features);
+      const pill = this.inspectorContentEl.querySelector('#cf-score-pill')!;
+      pill.textContent = `${(scored.ensembleRiskScore * 100).toFixed(1)}% • ${cf.currentDecision.replace('DETERMINISTIC_', '').replace('TRIGGER_', '')}`;
+      pill.className =
+        cf.currentDecision === 'DETERMINISTIC_ESCROW_HOLD'
+          ? 'px-1.5 py-0.5 rounded font-mono-num text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/45'
+          : cf.currentDecision === 'TRIGGER_3DS_CHALLENGE'
+            ? 'px-1.5 py-0.5 rounded font-mono-num text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/45'
+            : 'px-1.5 py-0.5 rounded font-mono-num text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/45';
+
+      const out = this.inspectorContentEl.querySelector('#cf-boundary-out')!;
+      out.innerHTML = `
+        <div class="text-slate-400 text-[10px] mb-0.5">IF=${scored.isolationForestScore.toFixed(2)} • XGB=${scored.xgboostScore.toFixed(2)} • ΔBoundary=${cf.distanceToBoundary.toFixed(3)}</div>
+        <div class="text-cyan-200">${escapeHtml(cf.flipSummary)}</div>
+      `;
+    };
+
+    for (const id of ['#cf-vel', '#cf-geo', '#cf-mcc', '#cf-amt']) {
+      this.inspectorContentEl.querySelector(id)?.addEventListener('input', recomputeWhatIf);
+    }
+    recomputeWhatIf();
 
     this.inspectorContentEl.querySelector('#btn-trace-path')?.addEventListener('click', async () => {
       const from = (this.inspectorContentEl.querySelector('#path-from') as HTMLInputElement).value.trim();
@@ -713,34 +1374,103 @@ class AegisCommandCenter {
     }
 
     const nodeSlot = this.inspectorContentEl.querySelector('#inspector-node-slot')!;
-    nodeSlot.innerHTML = `
-      <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">SELECTED GRAPH ENTITY</div>
-      ${
-        sel
-          ? `
-        <div class="bg-slate-950/85 border border-cyan-500/35 rounded-lg p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="font-mono-num font-semibold text-cyan-300">${escapeHtml(sel.node.id)}</span>
-            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num ${
-              sel.node.inFraudRing ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'
-            }">${sel.node.inFraudRing ? `SCC RING #${sel.node.sccId ?? 1}` : sel.node.kind}</span>
+    const sel3d = this.selected3DEntity;
+
+    if (sel3d && sel3d.kind === 'SHARD') {
+      const statusBadge = !sel3d.shard.healthy
+        ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-rose-500/20 text-rose-300 border border-rose-500/45">FAILOVER DOWN</span>'
+        : sel3d.compromised
+          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-rose-500/20 text-rose-300 border border-rose-500/45">SCC RING TRAFFIC</span>'
+          : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">HEALTHY</span>';
+
+      nodeSlot.innerHTML = `
+        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">3D SHARD TOWER METRICS</div>
+        <div class="bg-slate-950/90 border border-cyan-500/40 rounded-lg p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono-num font-bold text-cyan-300">${escapeHtml(sel3d.shard.id)} (S${sel3d.shard.shardIndex})</span>
+            ${statusBadge}
           </div>
-          <div class="text-slate-300 font-medium">${escapeHtml(sel.node.label)}</div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded p-2 font-mono-num text-[10.5px]">
+            <div class="text-[9.5px] text-slate-500">FNV-1A CONSISTENT HASH RANGE</div>
+            <div class="text-violet-300 font-semibold mt-0.5">${escapeHtml(sel3d.hashRangeHex)}</div>
+          </div>
           <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
-            <div class="bg-slate-900 p-1.5 rounded">PageRank: <span class="text-amber-300">${(sel.node.propagatedRisk * 100).toFixed(1)}%</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Louvain: <span class="text-violet-300">C-${sel.node.communityId}</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Volume: <span class="text-slate-100">$${sel.node.volumeUsd.toLocaleString()}</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Links: <span class="text-cyan-300">${sel.neighbors.length}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Active Conn: <span class="text-cyan-300">${sel3d.activeConnections}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Kafka Lag: <span class="${sel3d.kafkaLag > 20 ? 'text-amber-300' : 'text-emerald-300'}">${sel3d.kafkaLag} msg</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Shard p99: <span class="${sel3d.p99Ms > 60 ? 'text-rose-300' : 'text-cyan-200'}">${sel3d.p99Ms.toFixed(1)} ms</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Routed TX: <span class="text-slate-100">${sel3d.shard.routedCount.toLocaleString()}</span></div>
+          </div>
+          <button type="button" id="btn-3d-toggle-shard" data-shard-id="${escapeHtml(sel3d.shard.id)}" class="w-full py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 font-mono-num text-[11px] font-semibold">
+            ${sel3d.shard.healthy ? 'Simulate Shard Failover (Mark Down)' : 'Restore Shard to Hash Ring'}
+          </button>
+        </div>
+      `;
+      nodeSlot.querySelector('#btn-3d-toggle-shard')?.addEventListener('click', async () => {
+        await fetch('/api/hash-ring/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nodeId: sel3d.shard.id }),
+        });
+        await this.refreshDashboard();
+      });
+    } else if (sel3d && sel3d.kind === 'VAULT') {
+      nodeSlot.innerHTML = `
+        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">3D ACID VAULT CORE INSPECTOR</div>
+        <div class="bg-slate-950/90 border border-cyan-500/40 rounded-lg p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono-num font-bold text-cyan-300">CENTRAL ACID VAULT</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num ${
+              sel3d.balanced
+                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+                : 'bg-rose-500/20 text-rose-300 border border-rose-500/45'
+            }">${sel3d.balanced ? 'SUM(DR) = SUM(CR)' : 'DRIFT ALERT'}</span>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded p-2 font-mono-num text-[10.5px]">
+            <div class="text-[9.5px] text-slate-500">SHA-256 MERKLE COMMIT ROOT</div>
+            <div class="text-emerald-300 font-semibold mt-0.5 truncate">${escapeHtml(sel3d.merkleRootHash)}</div>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
+            <div class="bg-slate-900 p-1.5 rounded">Total Debits: <span class="text-cyan-200">$${(sel3d.totalDebitsCents / 100).toLocaleString()}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Total Credits: <span class="text-cyan-200">$${(sel3d.totalCreditsCents / 100).toLocaleString()}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Live TPS: <span class="text-cyan-300">${sel3d.tps}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Active Rules: <span class="text-violet-300">${sel3d.activePublishedRules}</span></div>
           </div>
         </div>
-      `
-          : `
-        <div class="bg-slate-950/75 border border-slate-800 rounded-lg p-3 text-slate-400">
-          Click any node in the WebGL Topology Graph to isolate its ego-subgraph and inspect Tarjan SCC & PageRank risk.
-        </div>
-      `
-      }
-    `;
+      `;
+    } else {
+      nodeSlot.innerHTML = `
+        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">SELECTED GRAPH ENTITY</div>
+        ${
+          sel
+            ? `
+          <div class="bg-slate-950/85 border border-cyan-500/35 rounded-lg p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-mono-num font-semibold text-cyan-300">${escapeHtml(sel.node.id)}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num ${
+                sel.node.inFraudRing ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'
+              }">${sel.node.inFraudRing ? `SCC RING #${sel.node.sccId ?? 1}` : sel.node.kind}</span>
+            </div>
+            <div class="text-slate-300 font-medium">${escapeHtml(sel.node.label)}</div>
+            <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
+              <div class="bg-slate-900 p-1.5 rounded">PageRank: <span class="text-amber-300">${(sel.node.propagatedRisk * 100).toFixed(1)}%</span></div>
+              <div class="bg-slate-900 p-1.5 rounded">Louvain: <span class="text-violet-300">C-${sel.node.communityId}</span></div>
+              <div class="bg-slate-900 p-1.5 rounded">Volume: <span class="text-slate-100">$${sel.node.volumeUsd.toLocaleString()}</span></div>
+              <div class="bg-slate-900 p-1.5 rounded">Links: <span class="text-cyan-300">${sel.neighbors.length}</span></div>
+            </div>
+          </div>
+        `
+            : `
+          <div class="bg-slate-950/75 border border-slate-800 rounded-lg p-3 text-slate-400">
+            ${
+              this.canvasVizMode === '3d'
+                ? 'Click any Shard Tower or the Central ACID Vault Core in the 3D Arena to inspect live Consistent Hash range, Kafka lag, and connections.'
+                : 'Click any node in the 2D Topology Graph to isolate its neighborhood and inspect Tarjan SCC & PageRank risk.'
+            }
+          </div>
+        `
+        }
+      `;
+    }
 
     const mlSlot = this.inspectorContentEl.querySelector('#inspector-ml-slot')!;
     if (!latestTx) {

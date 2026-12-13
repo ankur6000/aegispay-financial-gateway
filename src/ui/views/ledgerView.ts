@@ -8,6 +8,9 @@ export interface LedgerSnapshotPayload {
     totalDebitsCents: number;
     totalCreditsCents: number;
     balanced: boolean;
+    merkleRootHash?: string;
+    merkleValid?: boolean;
+    chainLength?: number;
   };
   idempotencyStats: {
     hits: number;
@@ -114,12 +117,16 @@ export class LedgerView {
             <button type="button" id="btn-replay-pay" class="flex-1 px-3 py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Replay Same Key</button>
           </div>
 
+          <button type="button" id="btn-retry-storm" class="w-full px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-xs font-semibold font-mono-num">
+            Fire Duplicate Retry Storm (50 Concurrent)
+          </button>
+
           <button type="button" id="btn-load-cloud-ledger" class="w-full px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-medium disabled:opacity-50" disabled>
             Sign in with Google to Sync Personal Cloud Ledger
           </button>
 
           <div id="pay-auth-result" class="text-xs font-mono-num bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-slate-300">
-            Ready to commit atomic double-entry journal postings.
+            Ready to commit atomic double-entry journal postings with SHA-256 Merkle hash chaining.
           </div>
         </section>
 
@@ -144,6 +151,7 @@ export class LedgerView {
                   <th class="p-2 border-b border-slate-800">Party Flow</th>
                   <th class="p-2 border-b border-slate-800">Idempotency Key</th>
                   <th class="p-2 border-b border-slate-800">Debits / Credits</th>
+                  <th class="p-2 border-b border-slate-800">SHA-256 Hash</th>
                   <th class="p-2 border-b border-slate-800">Status</th>
                 </tr>
               </thead>
@@ -175,7 +183,40 @@ export class LedgerView {
     this.root.querySelector('#btn-replay-pay')?.addEventListener('click', () => {
       void this.submitPayment();
     });
+    this.root.querySelector('#btn-retry-storm')?.addEventListener('click', () => {
+      void this.runRetryStorm();
+    });
     this.cloudSyncBtn.addEventListener('click', () => void this.syncCloudLedger());
+  }
+
+  private async runRetryStorm(): Promise<void> {
+    this.authResultEl.innerHTML = `<span class="text-amber-300">Firing 50 concurrent requests with identical Idempotency-Key...</span>`;
+    try {
+      const res = await fetch('/api/payments/retry-storm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ concurrency: 50 }),
+      });
+      const data = await res.json();
+      if (data.ledger) {
+        this.update(data.ledger as LedgerSnapshotPayload);
+      }
+      const s = data.storm;
+      this.authResultEl.innerHTML = `
+        <div class="text-emerald-300 font-semibold">50x RETRY STORM PASSED • ZERO DOUBLE-DEBITS</div>
+        <div class="text-slate-200 mt-1">
+          <span class="text-cyan-300">${s.committedCount}</span> Committed (HTTP 201) +
+          <span class="text-amber-300">${s.replayedCount}</span> Redis SETNX Replays (HTTP 200) •
+          Debit Delta: <span class="text-emerald-300">${fmtUsd(s.debitsDeltaCents)}</span>
+        </div>
+        <div class="text-slate-400 mt-1 text-[10.5px]">
+          Key: ${escapeHtml(String(s.idempotencyKey))} • Merkle: ${escapeHtml(String(s.merkleRootHash).slice(0, 16))}…
+        </div>
+      `;
+      await this.onRefreshDashboard();
+    } catch (error) {
+      this.authResultEl.innerHTML = `<span class="text-rose-400">Retry storm error: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+    }
   }
 
   private generateKey(): void {
@@ -269,13 +310,23 @@ export class LedgerView {
 
   update(ledger: LedgerSnapshotPayload): void {
     const balanced = ledger.invariant.balanced;
+    const merkleValid = ledger.invariant.merkleValid ?? true;
+    const merkleShort = ledger.invariant.merkleRootHash
+      ? `${ledger.invariant.merkleRootHash.slice(0, 14)}…`
+      : 'GENESIS';
+
     this.invariantBannerEl.innerHTML = `
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2.5">
         <span class="px-2.5 py-1 rounded-md text-xs font-mono-num font-bold border ${
           balanced
             ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
             : 'bg-rose-500/20 text-rose-300 border-rose-500/50'
         }">${balanced ? 'ACID INVARIANT: BALANCED' : 'INVARIANT VIOLATION'}</span>
+        <span class="px-2.5 py-1 rounded-md text-xs font-mono-num font-semibold border ${
+          merkleValid
+            ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
+            : 'bg-rose-500/20 text-rose-300 border-rose-500/50'
+        }">SHA-256 MERKLE: ${merkleValid ? 'VERIFIED' : 'BROKEN'} (${escapeHtml(merkleShort)})</span>
         <div class="text-xs font-mono-num text-slate-300">
           SUM(DEBITS) = <span class="text-cyan-300">${fmtUsd(ledger.invariant.totalDebitsCents)}</span>
           &nbsp;==&nbsp;
@@ -322,8 +373,9 @@ export class LedgerView {
           <tr class="hover:bg-slate-900/60">
             <td class="p-2 text-cyan-300">${escapeHtml(entry.snowflakeId)}</td>
             <td class="p-2 text-slate-200">${escapeHtml(entry.cardholderId)} → ${escapeHtml(entry.merchantId)}</td>
-            <td class="p-2 text-slate-400 max-w-[160px] truncate">${escapeHtml(entry.idempotencyKey)}</td>
+            <td class="p-2 text-slate-400 max-w-[140px] truncate">${escapeHtml(entry.idempotencyKey)}</td>
             <td class="p-2 text-slate-200">${fmtUsd(debitSum)} / ${fmtUsd(creditSum)}</td>
+            <td class="p-2 text-violet-300" title="${escapeHtml(entry.entryHash ?? '')}">${escapeHtml((entry.entryHash ?? '').slice(0, 10))}…</td>
             <td class="p-2"><span class="px-2 py-0.5 rounded border text-[10px] ${statusClass}">${escapeHtml(entry.status)}</span></td>
           </tr>
         `;

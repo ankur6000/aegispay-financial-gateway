@@ -28,6 +28,18 @@ export class WarRoomView {
   private isAuthenticated = false;
   private onRefreshDashboard: () => Promise<void>;
 
+  private receiptDropEl!: HTMLElement;
+  private receiptFileInput!: HTMLInputElement;
+  private receiptPreviewEl!: HTMLElement;
+  private receiptResultEl!: HTMLElement;
+  private uploadedReceipt: {
+    base64Data: string;
+    mimeType: string;
+    fileName: string;
+    dataUrl: string;
+    sampleMetadata?: Record<string, unknown>;
+  } | null = null;
+
   constructor(onRefreshDashboard: () => Promise<void>) {
     this.onRefreshDashboard = onRefreshDashboard;
     this.root = document.createElement('div');
@@ -39,11 +51,46 @@ export class WarRoomView {
     this.root.innerHTML = `
       <div class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-sm font-semibold tracking-wide text-slate-100">AGENTIC AI "ZERO-LOSS" DISPUTE & RISK WAR ROOM</h2>
-          <p class="text-xs text-slate-400">Bounded Autonomy: Parallel LLM/RAG investigation → Deterministic Settlement Arbitrator</p>
+          <h2 class="text-sm font-semibold tracking-wide text-slate-100">AGENTIC AI "ZERO-LOSS" DISPUTE & MULTIMODAL FORENSICS WAR ROOM</h2>
+          <p class="text-xs text-slate-400">Bounded Autonomy: Multimodal Receipt Cross-Check + Parallel Investigation → Deterministic Settlement Arbitrator</p>
         </div>
         <div id="warroom-status-banner" class="text-xs font-mono-num text-cyan-300"></div>
       </div>
+
+      <!-- MULTIMODAL RECEIPT & INVOICE DISPUTE FORENSICS -->
+      <section class="aegis-panel-violet rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">MULTIMODAL RECEIPT & INVOICE FORENSICS (GEMINI VISION + LEDGER CROSS-CHECK)</h3>
+            <p class="text-[11px] text-slate-400">Drop a receipt image (PNG/JPG) or invoice PDF to extract merchant, line items, tax, and timestamps against authoritative ACID Ledger telemetry.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="wr-btn-sample-receipt" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-semibold">
+              Generate & Inspect Sample Tampered Receipt (PNG)
+            </button>
+            <button type="button" id="wr-btn-gemini-audit" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold disabled:opacity-45" disabled>
+              Audit with Gemini Multimodal
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-3">
+          <div class="xl:col-span-4 space-y-2">
+            <div id="wr-receipt-drop" class="border border-dashed border-cyan-500/40 hover:border-cyan-400/80 bg-slate-950/80 rounded-lg p-3 text-center cursor-pointer transition-colors">
+              <div class="text-xs text-slate-200 font-medium">Drag & drop receipt PNG/JPG or invoice PDF</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">or click to browse local evidence file</div>
+              <input id="wr-receipt-input" type="file" accept="image/png,image/jpeg,application/pdf" class="hidden" />
+            </div>
+            <div id="wr-receipt-preview" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono-num text-slate-400 min-h-[84px] flex items-center justify-center">
+              No receipt staged yet. Upload a file or generate a sample tampered receipt.
+            </div>
+          </div>
+
+          <div id="wr-receipt-result" class="xl:col-span-8 bg-slate-950/85 border border-slate-800 rounded-lg p-3 text-xs text-slate-400">
+            Structured forensic findings (extracted line items, ledger amount delta, timestamp drift, geo-mismatch, and Visa/MC rebuttal summary) will appear here.
+          </div>
+        </div>
+      </section>
 
       <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <section class="aegis-panel rounded-xl p-4 xl:col-span-4 space-y-4">
@@ -66,6 +113,228 @@ export class WarRoomView {
     this.txQueueEl = this.root.querySelector('#warroom-tx-queue')!;
     this.traceStageEl = this.root.querySelector('#warroom-trace-stage')!;
     this.statusBannerEl = this.root.querySelector('#warroom-status-banner')!;
+    this.receiptDropEl = this.root.querySelector('#wr-receipt-drop')!;
+    this.receiptFileInput = this.root.querySelector('#wr-receipt-input') as HTMLInputElement;
+    this.receiptPreviewEl = this.root.querySelector('#wr-receipt-preview')!;
+    this.receiptResultEl = this.root.querySelector('#wr-receipt-result')!;
+
+    this.wireMultimodalUploader();
+  }
+
+  private wireMultimodalUploader(): void {
+    const geminiBtn = this.root.querySelector('#wr-btn-gemini-audit') as HTMLButtonElement;
+    const sampleBtn = this.root.querySelector('#wr-btn-sample-receipt') as HTMLButtonElement;
+
+    const loadFile = (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result ?? '');
+        const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        this.uploadedReceipt = {
+          base64Data,
+          mimeType: file.type || 'image/png',
+          fileName: file.name,
+          dataUrl,
+        };
+        geminiBtn.disabled = false;
+        this.renderReceiptPreview();
+        void this.runForensicAudit('/api/disputes/forensics-local');
+      };
+      reader.readAsDataURL(file);
+    };
+
+    this.receiptDropEl.addEventListener('click', () => this.receiptFileInput.click());
+    this.receiptFileInput.addEventListener('change', () => {
+      const file = this.receiptFileInput.files?.[0];
+      if (file) loadFile(file);
+    });
+    this.receiptDropEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      this.receiptDropEl.classList.add('border-cyan-300');
+    });
+    this.receiptDropEl.addEventListener('dragleave', () => {
+      this.receiptDropEl.classList.remove('border-cyan-300');
+    });
+    this.receiptDropEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      this.receiptDropEl.classList.remove('border-cyan-300');
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadFile(file);
+    });
+
+    sampleBtn.addEventListener('click', () => {
+      this.generateSampleTamperedReceipt();
+      geminiBtn.disabled = false;
+      this.renderReceiptPreview();
+      void this.runForensicAudit('/api/disputes/forensics-local');
+    });
+
+    geminiBtn.addEventListener('click', () => {
+      void this.runForensicAudit('/api/ai/dispute-forensics');
+    });
+  }
+
+  private generateSampleTamperedReceipt(): void {
+    const tx = this.transactions[0];
+    const ledgerAmt = tx ? Number((tx.amountCents / 100).toFixed(2)) : 4850.0;
+    const tamperedTotal = Number((ledgerAmt + 412.5).toFixed(2));
+    const taxAmt = Number((tamperedTotal * 0.14).toFixed(2));
+    const subAmt = Number((tamperedTotal - taxAmt).toFixed(2));
+    const merchant = `${tx?.merchantId ?? 'M-VORTEX-FX'} DIGITAL HOLDINGS`;
+    const driftedIso = new Date(Date.now() - 1000 * 60 * 60 * 19).toISOString();
+    const loc = 'Zurich, CH (Offshore Terminal #88)';
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 460;
+    canvas.height = 290;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 16px monospace';
+      ctx.fillText(merchant, 24, 38);
+      ctx.font = '11px monospace';
+      ctx.fillStyle = '#475569';
+      ctx.fillText(`TERMINAL: ${loc}`, 24, 58);
+      ctx.fillText(`DATE UTC: ${driftedIso}`, 24, 76);
+      ctx.fillText(`REF SNOWFLAKE: ${tx?.snowflakeId ?? 'SF-748291044'}`, 24, 94);
+
+      ctx.beginPath();
+      ctx.moveTo(24, 110);
+      ctx.lineTo(436, 110);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '12px monospace';
+      ctx.fillText('1x OTC Cross-Border Liquidity Voucher', 24, 138);
+      ctx.fillText(`$${subAmt.toFixed(2)}`, 350, 138);
+      ctx.fillText('Settlement Tax / Adjustment (14%)', 24, 162);
+      ctx.fillText(`$${taxAmt.toFixed(2)}`, 350, 162);
+
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 15px monospace';
+      ctx.fillText(`GRAND TOTAL (ALTERED): $${tamperedTotal.toFixed(2)} USD`, 24, 206);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px monospace';
+      ctx.fillText(`CARDHOLDER: ${tx?.cardholderId ?? 'CH-0001'} • AUTH: MANUAL OVERRIDE`, 24, 244);
+      ctx.fillText('TAMPERED SAMPLE EVIDENCE GENERATED FOR FORENSIC DEMO', 24, 264);
+    }
+
+    const dataUrl = canvas.toDataURL('image/png');
+    const base64Data = dataUrl.split(',')[1] ?? '';
+    this.uploadedReceipt = {
+      base64Data,
+      mimeType: 'image/png',
+      fileName: 'sample-tampered-receipt.png',
+      dataUrl,
+      sampleMetadata: {
+        merchantName: merchant,
+        extractedTotalUsd: tamperedTotal,
+        taxTotalUsd: taxAmt,
+        receiptTimestamp: driftedIso,
+        receiptLocation: loc,
+      },
+    };
+  }
+
+  private renderReceiptPreview(): void {
+    if (!this.uploadedReceipt) return;
+    if (this.uploadedReceipt.mimeType.startsWith('image/')) {
+      this.receiptPreviewEl.innerHTML = `
+        <div class="flex items-center gap-3 w-full">
+          <img src="${this.uploadedReceipt.dataUrl}" alt="Uploaded receipt preview" class="h-20 w-32 object-cover rounded border border-slate-700 bg-white shrink-0" />
+          <div class="min-w-0">
+            <div class="text-cyan-300 font-semibold truncate">${escapeHtml(this.uploadedReceipt.fileName)}</div>
+            <div class="text-slate-400 text-[10.5px]">${escapeHtml(this.uploadedReceipt.mimeType)} • Staged for forensic audit</div>
+          </div>
+        </div>
+      `;
+    } else {
+      this.receiptPreviewEl.innerHTML = `
+        <div class="text-cyan-300">${escapeHtml(this.uploadedReceipt.fileName)} (${escapeHtml(this.uploadedReceipt.mimeType)}) staged</div>
+      `;
+    }
+  }
+
+  private async runForensicAudit(endpoint: string): Promise<void> {
+    if (!this.uploadedReceipt) return;
+    const isGemini = endpoint.includes('/api/ai/');
+    this.receiptResultEl.innerHTML = `<div class="font-mono-num text-cyan-300">Running ${isGemini ? 'Gemini Multimodal Vision' : 'Deterministic Ledger Cross-Check'} on ${escapeHtml(this.uploadedReceipt.fileName)}...</div>`;
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base64Data: this.uploadedReceipt.base64Data,
+          mimeType: this.uploadedReceipt.mimeType,
+          fileName: this.uploadedReceipt.fileName,
+          snowflakeId: this.transactions[0]?.snowflakeId,
+          sampleMetadata: this.uploadedReceipt.sampleMetadata,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        this.receiptResultEl.innerHTML = `<div class="text-rose-400 font-mono-num">${escapeHtml(data.error || 'Forensic audit failed')}</div>`;
+        return;
+      }
+
+      const f = data.forensics;
+      const ctx = data.ledgerContext;
+      const verdictClass =
+        f.tamperingVerdict === 'VERIFIED_CONSISTENT'
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+          : f.tamperingVerdict === 'SUSPICIOUS_DRIFT'
+            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+            : 'bg-rose-500/20 text-rose-300 border-rose-500/50';
+
+      const discrepanciesHtml = (f.discrepancies ?? [])
+        .map(
+          (d: { type: string; severity: string; detail: string }) => `
+          <div class="p-2 rounded bg-slate-900/90 border border-rose-500/30 text-[11px]">
+            <div class="flex items-center justify-between font-mono-num">
+              <span class="text-rose-300 font-semibold">${escapeHtml(d.type)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[10px]">${escapeHtml(d.severity)}</span>
+            </div>
+            <div class="text-slate-300 mt-0.5">${escapeHtml(d.detail)}</div>
+          </div>
+        `,
+        )
+        .join('');
+
+      this.receiptResultEl.innerHTML = `
+        <div class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-mono-num">
+              <span class="px-2 py-0.5 rounded border text-[11px] font-bold ${verdictClass}">${escapeHtml(String(f.tamperingVerdict))}</span>
+              <span class="text-slate-300">${escapeHtml(String(f.merchantName))}</span>
+              <span class="text-[10px] text-slate-500">via ${escapeHtml(String(data.engine))}</span>
+            </div>
+            <div class="font-mono-num text-[11px] text-slate-300">
+              Receipt: <span class="text-rose-300 font-semibold">$${Number(f.extractedTotalUsd).toFixed(2)}</span>
+              vs Ledger: <span class="text-emerald-300 font-semibold">$${Number(ctx.amountUsd).toFixed(2)}</span>
+              • Conf: <span class="text-cyan-300">${Math.round(Number(f.confidence ?? 0.9) * 100)}%</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${discrepanciesHtml}</div>
+
+          <div class="p-2.5 rounded bg-slate-900/90 border border-violet-500/30 text-[11px] text-slate-200 leading-relaxed">
+            <span class="text-violet-300 font-mono-num font-semibold">REBUTTAL SUMMARY: </span>
+            ${escapeHtml(String(f.rebuttalSummary))}
+          </div>
+        </div>
+      `;
+    } catch (error) {
+      this.receiptResultEl.innerHTML = `<div class="text-rose-400 font-mono-num">${escapeHtml(error instanceof Error ? error.message : String(error))}</div>`;
+    }
   }
 
   setAuthenticated(signedIn: boolean): void {

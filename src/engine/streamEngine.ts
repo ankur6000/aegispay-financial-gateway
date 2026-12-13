@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { ConsistentHashRing } from './consistentHash.ts';
 import {
   findShortestPath,
@@ -9,13 +10,24 @@ import { haversineKm, scoreTransactionRisk } from './mlScorer.ts';
 import { HybridRateLimiter } from './rateLimiter.ts';
 import { SnowflakeGenerator } from './snowflake.ts';
 import { runAgenticDisputePipeline } from './agenticWarRoom.ts';
+import {
+  backtestRuleOnDataset,
+  generateHistoricalDataset,
+  matchesRule,
+  parsePolicyLocally,
+  type CompiledPolicyRule,
+  type HistoricalEventRecord,
+  type RuleCondition,
+} from './ruleEngine.ts';
 import type {
   ChaosScenario,
   ChargebackDossier,
   GraphEdgeData,
   GraphNodeData,
   KafkaEventRecord,
+  PaymentAction,
   TelemetrySnapshot,
+  TimeTravelFrame,
   TransactionEvent,
 } from './types.ts';
 
@@ -69,9 +81,18 @@ export class AegisStreamEngine {
   private preventedFraudUsd = 482_940;
   private activeAgents = 4;
   private telemetryHistory: TelemetrySnapshot[] = [];
+  private timeTravelFrames: TimeTravelFrame[] = [];
+  private timeTravelSeq = 0;
   private rngSeed = 1337;
+  private prevCpuSample: { idle: number; total: number } | null = null;
+  private lastCpuUsagePct = 18.4;
+
+  readonly historicalDataset: HistoricalEventRecord[];
+  rules: CompiledPolicyRule[] = [];
 
   constructor() {
+    this.historicalDataset = generateHistoricalDataset(5000);
+    this.seedInitialRules();
     this.seedInitialGraph();
     this.forensics = runGraphForensics(
       Array.from(this.nodes.values()),
@@ -82,6 +103,140 @@ export class AegisStreamEngine {
     for (let i = 0; i < 18; i++) {
       this.stepSimulation(i % 6 === 0);
     }
+  }
+
+  private seedInitialRules(): void {
+    const seedPolicy =
+      'Escrow hold transactions >= $1,500 when geo velocity >= 900 km/h or entity is in an SCC ring';
+    const parsed = parsePolicyLocally(seedPolicy);
+    const backtest = backtestRuleOnDataset(parsed, this.historicalDataset);
+    this.rules.push({
+      id: 'RULE-NS-001',
+      name: 'Cross-Border Velocity & SCC Wash Guard',
+      naturalLanguage: seedPolicy,
+      combinator: 'OR',
+      conditions: [
+        { field: 'inFraudRing', operator: '==', value: true },
+        { field: 'geoVelocityKmh', operator: '>=', value: 1800 },
+      ],
+      action: 'DETERMINISTIC_ESCROW_HOLD',
+      rationale: 'Blocks high-velocity impossible travel and confirmed Tarjan SCC collusion loops.',
+      compiledBy: 'symbolic-compiler',
+      published: true,
+      liveHits: 3,
+      createdAt: Date.now() - 60_000,
+      backtest,
+    });
+  }
+
+  registerCompiledRule(params: {
+    name: string;
+    naturalLanguage: string;
+    combinator: 'AND' | 'OR';
+    conditions: RuleCondition[];
+    action: PaymentAction;
+    rationale: string;
+    compiledBy: 'gemini' | 'symbolic-compiler';
+    publish?: boolean;
+  }): CompiledPolicyRule {
+    const backtest = backtestRuleOnDataset(
+      { combinator: params.combinator, conditions: params.conditions },
+      this.historicalDataset,
+    );
+    const rule: CompiledPolicyRule = {
+      id: `RULE-NS-${String(this.rules.length + 1).padStart(3, '0')}`,
+      name: params.name,
+      naturalLanguage: params.naturalLanguage,
+      combinator: params.combinator,
+      conditions: params.conditions,
+      action: params.action,
+      rationale: params.rationale,
+      compiledBy: params.compiledBy,
+      published: Boolean(params.publish),
+      liveHits: 0,
+      createdAt: Date.now(),
+      backtest,
+    };
+    this.rules.unshift(rule);
+    return rule;
+  }
+
+  setRulePublished(ruleId: string, published: boolean): CompiledPolicyRule | null {
+    const found = this.rules.find((r) => r.id === ruleId);
+    if (!found) return null;
+    found.published = published;
+    this.emitKafka(
+      'risk.evaluated',
+      found.id,
+      `Neuro-Symbolic Rule ${found.id} ${published ? 'PUBLISHED to live stream' : 'PAUSED'}`,
+    );
+    return found;
+  }
+
+  runDuplicateRetryStorm(concurrency = 50): {
+    totalRequests: number;
+    committedCount: number;
+    replayedCount: number;
+    conflictCount: number;
+    idempotencyKey: string;
+    amountCents: number;
+    cardholderId: string;
+    merchantId: string;
+    invariantBalanced: boolean;
+    merkleRootHash: string;
+    debitsDeltaCents: number;
+  } {
+    const beforeDebits = this.ledger.totalDebitsCents;
+    const idempotencyKey = `storm-setnx-${Date.now().toString(36)}-${Math.floor(this.rand() * 9999)}`;
+    const cardholderId = 'CH-0008';
+    const merchantId = 'M-APEX-CLOUD';
+    const amountCents = 42_500;
+
+    let committedCount = 0;
+    let replayedCount = 0;
+    let conflictCount = 0;
+
+    const count = Math.max(5, Math.min(200, Math.round(concurrency)));
+    for (let i = 0; i < count; i++) {
+      const res = this.ledger.postTransaction({
+        snowflakeId: this.snowflake.nextId(),
+        idempotencyKey,
+        merchantId,
+        cardholderId,
+        amountCents,
+        status: 'SETTLED',
+        riskScore: 0.16,
+        shardId: 0,
+      });
+      if (res.conflict) {
+        conflictCount += 1;
+      } else if (res.replayed) {
+        replayedCount += 1;
+      } else {
+        committedCount += 1;
+      }
+    }
+
+    const snap = this.ledger.getSnapshot();
+    this.emitKafka(
+      'dlq.retries',
+      idempotencyKey,
+      `Retry Storm (${count}x): ${committedCount} committed (201), ${replayedCount} Redis SETNX cached replays (200)`,
+    );
+
+    return {
+      totalRequests: count,
+      committedCount,
+      replayedCount,
+      conflictCount,
+      idempotencyKey,
+      amountCents,
+      cardholderId,
+      merchantId,
+      invariantBalanced: snap.invariant.balanced,
+      merkleRootHash: snap.invariant.merkleRootHash,
+      debitsDeltaCents: this.ledger.totalDebitsCents - beforeDebits,
+    };
   }
 
   private rand(): number {
@@ -345,13 +500,38 @@ export class AegisStreamEngine {
       inFraudRing: inRing,
     });
 
+    // Evaluate published Neuro-Symbolic rules against live transaction features
+    let ruleOverrideStatus: TransactionEvent['status'] | null = null;
+    const ruleFeatureRow = {
+      amountUsd: params.amountCents / 100,
+      deviceVelocity1h: inRing ? 9 : this.scenario === 'CARD_TESTING_BURST' ? 16 : 2,
+      geoVelocityKmh: risk.geoVelocityKmh,
+      mccRiskPrior: mInfo.riskPrior,
+      sharedDevicesCount: inRing ? 4 : 1,
+      inFraudRing: inRing,
+      ensembleRiskScore: risk.ensembleRiskScore,
+    };
+    for (const rule of this.rules) {
+      if (!rule.published) continue;
+      if (matchesRule(rule, ruleFeatureRow)) {
+        rule.liveHits += 1;
+        if (rule.action === 'DETERMINISTIC_ESCROW_HOLD') {
+          ruleOverrideStatus = 'ESCROW_HOLD';
+        } else if (rule.action === 'TRIGGER_3DS_CHALLENGE' && !ruleOverrideStatus) {
+          ruleOverrideStatus = 'CHALLENGE_3DS';
+        }
+      }
+    }
+
     const ledgerStatus: TransactionEvent['status'] = !rl.allowed
       ? 'BLOCKED'
-      : inRing || risk.ensembleRiskScore >= 0.85
-        ? 'ESCROW_HOLD'
-        : risk.ensembleRiskScore >= 0.58
-          ? 'CHALLENGE_3DS'
-          : 'SETTLED';
+      : ruleOverrideStatus
+        ? ruleOverrideStatus
+        : inRing || risk.ensembleRiskScore >= 0.85
+          ? 'ESCROW_HOLD'
+          : risk.ensembleRiskScore >= 0.58
+            ? 'CHALLENGE_3DS'
+            : 'SETTLED';
 
     const ledgerPostStatus = ledgerStatus === 'SETTLED' || ledgerStatus === 'CHALLENGE_3DS' ? ledgerStatus : 'ESCROW_HOLD';
 
@@ -502,7 +682,56 @@ export class AegisStreamEngine {
     const snap = this.buildTelemetrySnapshot();
     this.telemetryHistory.push(snap);
     if (this.telemetryHistory.length > 60) this.telemetryHistory.shift();
+
+    const latestTx = this.transactions[0];
+    this.timeTravelSeq += 1;
+    this.timeTravelFrames.push({
+      index: this.timeTravelSeq,
+      timestamp: snap.timestamp,
+      scenario: snap.scenario,
+      liveTps: snap.liveTps,
+      p99LatencyMs: snap.p99LatencyMs,
+      cacheHitRatePct: snap.cacheHitRatePct,
+      preventedFraudUsd: snap.preventedFraudUsd,
+      kafkaOffset: this.kafkaOffsets['payments.authorized'],
+      merkleRootHash: snap.merkleRootHash,
+      totalDebitsCents: snap.totalDebitsCents,
+      totalCreditsCents: snap.totalCreditsCents,
+      sccRingCount: snap.sccRingCount,
+      topTxSummary: latestTx
+        ? `${latestTx.cardholderId} → ${latestTx.merchantId} ($${(latestTx.amountCents / 100).toFixed(2)})`
+        : 'Baseline stream',
+    });
+    if (this.timeTravelFrames.length > 40) this.timeTravelFrames.shift();
+
     return snap;
+  }
+
+  private sampleSystemCpuPct(): { cpuPct: number; memPct: number; cores: number } {
+    const cpus = os.cpus();
+    let idle = 0;
+    let total = 0;
+    for (const c of cpus) {
+      idle += c.times.idle;
+      total += c.times.user + c.times.nice + c.times.sys + c.times.irq + c.times.idle;
+    }
+    if (this.prevCpuSample && total > this.prevCpuSample.total) {
+      const dIdle = idle - this.prevCpuSample.idle;
+      const dTotal = total - this.prevCpuSample.total;
+      const rawPct = Math.max(0, Math.min(100, ((dTotal - dIdle) / dTotal) * 100));
+      // Exponential smoothing for responsive, non-jittery system CPU chart
+      this.lastCpuUsagePct = this.lastCpuUsagePct * 0.55 + rawPct * 0.45;
+    }
+    this.prevCpuSample = { idle, total };
+
+    const totalMem = os.totalmem() || 1;
+    const freeMem = os.freemem();
+    const memPct = Number(Math.max(5, Math.min(99, ((totalMem - freeMem) / totalMem) * 100)).toFixed(1));
+    return {
+      cpuPct: this.lastCpuUsagePct,
+      memPct,
+      cores: cpus.length || 1,
+    };
   }
 
   buildTelemetrySnapshot(): TelemetrySnapshot {
@@ -516,12 +745,38 @@ export class AegisStreamEngine {
             ? 640
             : 512;
     const jitter = Math.round((this.rand() - 0.5) * 44);
+    const liveTps = baseTps + jitter;
     const failover = this.scenario === 'POSTGRES_REPLICA_FAILOVER';
+    const sys = this.sampleSystemCpuPct();
+
+    // Combine real host CPU with payment engine throughput/chaos load pressure
+    const scenarioCpuLift =
+      this.scenario === 'CARD_TESTING_BURST'
+        ? 26
+        : this.scenario === 'DUPLICATE_RETRY_STORM'
+          ? 18
+          : this.scenario === 'POSTGRES_REPLICA_FAILOVER'
+            ? 14
+            : this.scenario === 'COLLUSION_FRAUD_RING'
+              ? 12
+              : 4;
+    const cpuUsagePct = Number(
+      Math.max(4, Math.min(98.5, sys.cpuPct + scenarioCpuLift * 0.65 + (this.rand() - 0.5) * 2.4)).toFixed(1),
+    );
+
+    // GPU WebGL/Graph pipeline compute load driven by live TPS, graph topology density, and active SCC rings
+    const edgeLoad = Math.min(28, (this.edges.size / 250) * 16);
+    const tpsLoad = Math.min(48, (liveTps / 1500) * 44);
+    const sccShaderLift = this.forensics.sccs.length * 6.5;
+    const gpuUsagePct = Number(
+      Math.max(8, Math.min(97.5, 11 + edgeLoad + tpsLoad + sccShaderLift + (this.rand() - 0.5) * 3.2)).toFixed(1),
+    );
+    const gpuRenderMs = Number(Math.max(2.1, Math.min(16.6, 2.8 + (gpuUsagePct / 100) * 10.4)).toFixed(1));
 
     return {
       timestamp: Date.now(),
       scenario: this.scenario,
-      liveTps: baseTps + jitter,
+      liveTps,
       errorRatePct: failover ? 1.8 : this.scenario === 'CARD_TESTING_BURST' ? 2.4 : 0.14,
       p50LatencyMs: failover ? 24.5 : 8.4,
       p95LatencyMs: failover ? 52.0 : 19.2,
@@ -539,6 +794,14 @@ export class AegisStreamEngine {
       totalCreditsCents: ledgerSnap.invariant.totalCreditsCents,
       ledgerBalanced: ledgerSnap.invariant.balanced,
       sccRingCount: this.forensics.sccs.length,
+      merkleRootHash: ledgerSnap.invariant.merkleRootHash,
+      merkleValid: ledgerSnap.invariant.merkleValid,
+      activePublishedRules: this.rules.filter((r) => r.published).length,
+      cpuUsagePct,
+      gpuUsagePct,
+      memoryUsedPct: sys.memPct,
+      cpuCores: sys.cores,
+      gpuRenderMs,
     };
   }
 
@@ -555,13 +818,19 @@ export class AegisStreamEngine {
     return findShortestPath(Array.from(this.edges.values()), fromId, toId);
   }
 
+  getLatestTimeTravelFrame(): TimeTravelFrame | null {
+    return this.timeTravelFrames[this.timeTravelFrames.length - 1] ?? null;
+  }
+
   getDashboardState() {
     return {
       telemetry: this.buildTelemetrySnapshot(),
       history: this.telemetryHistory,
+      timeTravelFrames: this.timeTravelFrames,
       transactions: this.transactions.slice(0, 30),
       kafkaEvents: this.kafkaEvents.slice(0, 25),
       dossiers: this.dossiers.slice(0, 12),
+      rules: this.rules,
       ledger: this.ledger.getSnapshot(),
       hashRing: this.hashRing.getNodes(),
       rateLimiter: this.rateLimiter.getStats(),

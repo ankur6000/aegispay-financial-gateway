@@ -148,6 +148,30 @@ test('AcidLedgerSimulator maintains SUM(debits) == SUM(credits) and idempotency 
   assert.equal(snap.invariant.balanced, true);
   assert.equal(snap.invariant.totalDebitsCents, 10_000);
   assert.equal(snap.invariant.totalCreditsCents, 10_000);
+  assert.equal(snap.invariant.merkleValid, true);
+  assert.equal(snap.invariant.merkleRootHash.length, 64);
+
+  // Simulate 50 concurrent identical requests under one Idempotency-Key
+  let commits = 0;
+  let replays = 0;
+  for (let i = 0; i < 50; i++) {
+    const out = ledger.postTransaction({
+      snowflakeId: String(200000 + i),
+      idempotencyKey: 'storm-key-50x',
+      merchantId: 'M-APEX-CLOUD',
+      cardholderId: 'CH-0010',
+      amountCents: 5_000,
+      status: 'SETTLED',
+      riskScore: 0.1,
+      shardId: 1,
+    });
+    if (out.replayed) replays += 1;
+    else commits += 1;
+  }
+  assert.equal(commits, 1);
+  assert.equal(replays, 49);
+  assert.equal(ledger.totalDebitsCents, 15_000);
+  assert.equal(ledger.verifyMerkleChain(), true);
 });
 
 test('Bounded Autonomy Arbitrator enforces invariant rules over high-risk transactions', () => {

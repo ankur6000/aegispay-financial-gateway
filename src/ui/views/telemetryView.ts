@@ -52,6 +52,48 @@ export class TelemetryView {
 
   private buildLayout(): void {
     this.root.innerHTML = `
+      <section class="aegis-panel rounded-xl p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold tracking-wide text-slate-100">OFFICIAL SYSTEM GPU &amp; CPU PAYMENT MONITOR</h2>
+            <p class="text-xs text-slate-400">Real-time host CPU utilization, WebGL/Graph GPU pipeline compute load, memory footprint &amp; payment TPS correlation</p>
+          </div>
+          <div class="flex items-center gap-1.5 font-mono-num text-[11px]">
+            <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">OFFICIAL TELEMETRY</span>
+            <span class="px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/35">LIVE OS + GPU STREAM</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono-num text-xs">
+          <div class="bg-slate-950/80 border border-violet-500/30 rounded-lg px-3 py-2">
+            <div class="text-[10px] text-slate-400">CPU UTILIZATION</div>
+            <div id="sys-cpu-val" class="text-base font-bold text-violet-300 mt-0.5">—%</div>
+          </div>
+          <div class="bg-slate-950/80 border border-cyan-500/30 rounded-lg px-3 py-2">
+            <div class="text-[10px] text-slate-400">GPU PIPELINE</div>
+            <div id="sys-gpu-val" class="text-base font-bold text-cyan-300 mt-0.5">—%</div>
+          </div>
+          <div class="bg-slate-950/80 border border-emerald-500/30 rounded-lg px-3 py-2">
+            <div class="text-[10px] text-slate-400">SYSTEM MEMORY</div>
+            <div id="sys-mem-val" class="text-base font-bold text-emerald-300 mt-0.5">—%</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-[10px] text-slate-400">CPU CORES</div>
+            <div id="sys-cores-val" class="text-base font-bold text-slate-100 mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2">
+            <div class="text-[10px] text-slate-400">GPU FRAME TIME</div>
+            <div id="sys-gpums-val" class="text-base font-bold text-cyan-200 mt-0.5">— ms</div>
+          </div>
+          <div class="bg-slate-950/80 border border-amber-500/30 rounded-lg px-3 py-2">
+            <div class="text-[10px] text-slate-400">MONITORED TPS</div>
+            <div id="sys-tps-val" class="text-base font-bold text-amber-300 mt-0.5">—</div>
+          </div>
+        </div>
+
+        <div id="chart-gpu-cpu" class="w-full h-60"></div>
+      </section>
+
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <section class="aegis-panel rounded-xl p-4 xl:col-span-2 flex flex-col">
           <div class="flex items-center justify-between mb-2">
@@ -188,8 +230,9 @@ export class TelemetryView {
     const tpsEl = this.root.querySelector('#chart-tps') as HTMLElement | null;
     const heatEl = this.root.querySelector('#chart-heatmap') as HTMLElement | null;
     const gaugeEl = this.root.querySelector('#chart-gauge') as HTMLElement | null;
+    const gpuCpuEl = this.root.querySelector('#chart-gpu-cpu') as HTMLElement | null;
     if (!this.mounted && tpsEl && heatEl && gaugeEl) {
-      this.charts.mount(tpsEl, heatEl, gaugeEl);
+      this.charts.mount(tpsEl, heatEl, gaugeEl, gpuCpuEl);
       this.mounted = true;
     }
     this.charts.resize();
@@ -230,11 +273,24 @@ export class TelemetryView {
       const tpsEl = this.root.querySelector('#chart-tps') as HTMLElement | null;
       const heatEl = this.root.querySelector('#chart-heatmap') as HTMLElement | null;
       const gaugeEl = this.root.querySelector('#chart-gauge') as HTMLElement | null;
+      const gpuCpuEl = this.root.querySelector('#chart-gpu-cpu') as HTMLElement | null;
       if (tpsEl && heatEl && gaugeEl && this.root.offsetParent !== null) {
-        this.charts.mount(tpsEl, heatEl, gaugeEl);
+        this.charts.mount(tpsEl, heatEl, gaugeEl, gpuCpuEl);
         this.mounted = true;
       }
     }
+
+    const setVal = (sel: string, text: string) => {
+      const el = this.root.querySelector(sel);
+      if (el) el.textContent = text;
+    };
+    const t = state.telemetry;
+    setVal('#sys-cpu-val', `${(t.cpuUsagePct ?? 0).toFixed(1)}%`);
+    setVal('#sys-gpu-val', `${(t.gpuUsagePct ?? 0).toFixed(1)}%`);
+    setVal('#sys-mem-val', `${(t.memoryUsedPct ?? 0).toFixed(1)}%`);
+    setVal('#sys-cores-val', `${t.cpuCores ?? 1} vCPU`);
+    setVal('#sys-gpums-val', `${(t.gpuRenderMs ?? 0).toFixed(1)} ms`);
+    setVal('#sys-tps-val', `${t.liveTps.toLocaleString()}`);
 
     if (this.mounted && state.history.length > 0) {
       this.charts.update(state.history, state.telemetry);

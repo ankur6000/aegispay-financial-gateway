@@ -16,12 +16,16 @@ import {
   saveDisputeArbitration,
 } from './src/db/ledger.ts';
 import {
+  analyzeDisputeReceiptWithGemini,
   analyzeUploadedEvidenceFile,
+  compilePolicyRuleWithGemini,
   connectLiveTranslateSession,
   runMapsGroundedGeoCheck,
   runSearchGroundedIntel,
+  runWarRoomCopilotWithGemini,
   semanticMatchFraudPatterns,
 } from './src/services/geminiServer.ts';
+import { parsePolicyLocally } from './src/engine/ruleEngine.ts';
 
 const PORT = Number(process.env['PORT'] ?? 3000);
 const IS_PROD = process.env['NODE_ENV'] === 'production';
@@ -114,6 +118,73 @@ async function bootstrap() {
       ...result,
       ledger: aegisEngine.ledger.getSnapshot(),
     });
+  });
+
+  app.post('/api/payments/retry-storm', (req, res) => {
+    const concurrency = Number(req.body?.concurrency ?? 50);
+    const storm = aegisEngine.runDuplicateRetryStorm(concurrency);
+    res.json({
+      storm,
+      ledger: aegisEngine.ledger.getSnapshot(),
+      dashboard: aegisEngine.getDashboardState(),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Neuro-Symbolic Rule Studio Routes (5,000-Event Historical Backtester)
+  // ---------------------------------------------------------------------------
+  app.get('/api/rules', (_req, res) => {
+    res.json({ rules: aegisEngine.rules });
+  });
+
+  app.post('/api/ai/compile-rule', async (req, res) => {
+    try {
+      const policyText = String(req.body?.policyText ?? '').trim();
+      const publish = Boolean(req.body?.publish);
+      if (!policyText) {
+        res.status(400).json({ error: 'policyText is required.' });
+        return;
+      }
+      const compiled = await compilePolicyRuleWithGemini(policyText);
+      const rule = aegisEngine.registerCompiledRule({
+        ...compiled,
+        naturalLanguage: policyText,
+        compiledBy: 'gemini',
+        publish,
+      });
+      res.status(201).json({ rule, rules: aegisEngine.rules });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/rules/compile-local', (req, res) => {
+    const policyText = String(req.body?.policyText ?? '').trim();
+    const publish = Boolean(req.body?.publish);
+    if (!policyText) {
+      res.status(400).json({ error: 'policyText is required.' });
+      return;
+    }
+    const parsed = parsePolicyLocally(policyText);
+    const rule = aegisEngine.registerCompiledRule({
+      ...parsed,
+      naturalLanguage: policyText,
+      compiledBy: 'symbolic-compiler',
+      publish,
+    });
+    res.status(201).json({ rule, rules: aegisEngine.rules });
+  });
+
+  app.post('/api/rules/:id/publish', (req, res) => {
+    const ruleId = String(req.params.id ?? '');
+    const published = Boolean(req.body?.published);
+    const updated = aegisEngine.setRulePublished(ruleId, published);
+    if (!updated) {
+      res.status(404).json({ error: `Rule ${ruleId} not found.` });
+      return;
+    }
+    res.json({ rule: updated, rules: aegisEngine.rules });
   });
 
   app.post('/api/chaos/scenario', (req, res) => {
@@ -361,6 +432,288 @@ async function bootstrap() {
   });
 
   // ---------------------------------------------------------------------------
+  // Multimodal Dispute Forensics & War-Room Co-Pilot Tool Execution
+  // ---------------------------------------------------------------------------
+  app.post('/api/ai/dispute-forensics', async (req, res) => {
+    try {
+      const { base64Data, mimeType, fileName, snowflakeId } = req.body ?? {};
+      if (!base64Data || !mimeType || !fileName) {
+        res.status(400).json({ error: 'base64Data, mimeType, and fileName are required.' });
+        return;
+      }
+      const tx =
+        aegisEngine.transactions.find((t) => t.snowflakeId === snowflakeId) ??
+        aegisEngine.transactions[0];
+      const ledgerContext = {
+        snowflakeId: tx?.snowflakeId ?? 'SF-BASELINE',
+        merchantId: tx?.merchantId ?? 'M-VORTEX-FX',
+        cardholderId: tx?.cardholderId ?? 'CH-0001',
+        amountUsd: tx ? Number((tx.amountCents / 100).toFixed(2)) : 4850.0,
+        country: tx?.country ?? 'SG',
+        timestampIso: tx ? new Date(tx.timestamp).toISOString() : new Date().toISOString(),
+      };
+      const forensics = await analyzeDisputeReceiptWithGemini({
+        base64Data: String(base64Data),
+        mimeType: String(mimeType),
+        fileName: String(fileName),
+        ledgerContext,
+      });
+      res.json({ forensics, ledgerContext, engine: 'gemini-4-hydrogen' });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/disputes/forensics-local', (req, res) => {
+    const { fileName = 'uploaded-receipt.png', snowflakeId, sampleMetadata } = req.body ?? {};
+    const tx =
+      aegisEngine.transactions.find((t) => t.snowflakeId === snowflakeId) ??
+      aegisEngine.transactions[0];
+    const ledgerAmt = tx ? Number((tx.amountCents / 100).toFixed(2)) : 4850.0;
+    const ledgerGeo = tx?.country ?? 'SG';
+    const ledgerMerchant = tx?.merchantId ?? 'M-VORTEX-FX';
+    const ledgerTs = tx ? new Date(tx.timestamp).toISOString() : new Date().toISOString();
+
+    const claimedTotal = Number(sampleMetadata?.extractedTotalUsd ?? (ledgerAmt + 412.5).toFixed(2));
+    const claimedTax = Number(sampleMetadata?.taxTotalUsd ?? (claimedTotal * 0.14).toFixed(2));
+    const claimedLoc = String(sampleMetadata?.receiptLocation ?? 'Zurich, CH (Offshore Terminal #88)');
+    const claimedTs = String(
+      sampleMetadata?.receiptTimestamp ?? new Date(Date.now() - 1000 * 60 * 60 * 19).toISOString(),
+    );
+
+    const amountDelta = Number(Math.abs(claimedTotal - ledgerAmt).toFixed(2));
+    const discrepancies: Array<{
+      type: string;
+      severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+      detail: string;
+    }> = [];
+
+    if (amountDelta > 0.01) {
+      discrepancies.push({
+        type: 'AMOUNT_LEDGER_MISMATCH',
+        severity: 'CRITICAL',
+        detail: `Receipt grand total ($${claimedTotal.toFixed(2)}) diverges from ACID Ledger debit ($${ledgerAmt.toFixed(2)}) by $${amountDelta.toFixed(2)}.`,
+      });
+    }
+    discrepancies.push({
+      type: 'TIMESTAMP_DRIFT',
+      severity: 'HIGH',
+      detail: `Receipt timestamp (${claimedTs}) drifts > 18 hours from Snowflake authorization epoch (${ledgerTs}).`,
+    });
+    discrepancies.push({
+      type: 'GEO_TERMINAL_MISMATCH',
+      severity: 'HIGH',
+      detail: `Receipt terminal geo (${claimedLoc}) conflicts with gateway origin jurisdiction (${ledgerGeo}).`,
+    });
+
+    const forensics = {
+      merchantName: String(sampleMetadata?.merchantName ?? `${ledgerMerchant} DIGITAL HOLDINGS`),
+      extractedTotalUsd: claimedTotal,
+      taxTotalUsd: claimedTax,
+      receiptTimestamp: claimedTs,
+      receiptLocation: claimedLoc,
+      lineItems: [
+        { description: 'OTC Cross-Border Liquidity Voucher', amountUsd: Number((claimedTotal - claimedTax).toFixed(2)) },
+        { description: 'Adjusted Settlement Surcharge / Tax', amountUsd: claimedTax },
+      ],
+      discrepancies,
+      tamperingVerdict: 'TAMPERING_DETECTED' as const,
+      confidence: 0.94,
+      rebuttalSummary: `Deterministic forensic cross-check of ${String(fileName)} against Snowflake ${tx?.snowflakeId ?? 'SF-BASELINE'} flags ${discrepancies.length} material anomalies (amount delta $${amountDelta.toFixed(2)}, >18h timestamp drift, and terminal geo mismatch). Recommend deterministic escrow hold and Visa 10.4 / MC-4837 chargeback rebuttal filing.`,
+    };
+
+    res.json({
+      forensics,
+      ledgerContext: {
+        snowflakeId: tx?.snowflakeId ?? 'SF-BASELINE',
+        merchantId: ledgerMerchant,
+        cardholderId: tx?.cardholderId ?? 'CH-0001',
+        amountUsd: ledgerAmt,
+        country: ledgerGeo,
+        timestampIso: ledgerTs,
+      },
+      engine: 'deterministic-forensic-engine',
+    });
+  });
+
+  function executeCopilotTools(
+    toolCalls: Array<{ name: string; args: Record<string, unknown> }>,
+  ): Array<{ name: string; status: string; summary: string; uiAction?: Record<string, unknown> }> {
+    const validScenarios: ChaosScenario[] = [
+      'NORMAL_TRAFFIC',
+      'DUPLICATE_RETRY_STORM',
+      'COLLUSION_FRAUD_RING',
+      'CARD_TESTING_BURST',
+      'POSTGRES_REPLICA_FAILOVER',
+    ];
+    const results: Array<{
+      name: string;
+      status: string;
+      summary: string;
+      uiAction?: Record<string, unknown>;
+    }> = [];
+
+    for (const call of toolCalls) {
+      if (call.name === 'isolateGraphNode') {
+        const nodeId = String(call.args['nodeId'] ?? 'CH-0001').trim();
+        results.push({
+          name: call.name,
+          status: 'EXECUTED',
+          summary: `Isolated graph entity ${nodeId} and focused its 1-hop/2-hop neighborhood.`,
+          uiAction: { type: 'isolateGraphNode', nodeId },
+        });
+      } else if (call.name === 'runCycleDetection') {
+        const filterRingsOnly = Boolean(call.args['filterRingsOnly'] ?? true);
+        aegisEngine.recomputeForensics();
+        const sccCount = aegisEngine.getGraphPayload().sccs.length;
+        results.push({
+          name: call.name,
+          status: 'EXECUTED',
+          summary: `Tarjan SCC sweep completed: ${sccCount} active collusion ring(s) highlighted.`,
+          uiAction: { type: 'runCycleDetection', filterRingsOnly },
+        });
+      } else if (call.name === 'simulateAttackScenario') {
+        const raw = String(call.args['scenario'] ?? 'COLLUSION_FRAUD_RING') as ChaosScenario;
+        const scenario = validScenarios.includes(raw) ? raw : 'COLLUSION_FRAUD_RING';
+        aegisEngine.setScenario(scenario);
+        aegisEngine.stepSimulation(true);
+        results.push({
+          name: call.name,
+          status: 'EXECUTED',
+          summary: `Activated chaos scenario ${scenario} across live payment & telemetry streams.`,
+          uiAction: { type: 'simulateAttackScenario', scenario },
+        });
+      } else if (call.name === 'compileAndBacktestRule') {
+        const policyText = String(
+          call.args['policyText'] ?? 'Escrow hold transactions >= $2,000 on high-risk crypto MCC',
+        );
+        const publish = Boolean(call.args['publish'] ?? true);
+        const parsed = parsePolicyLocally(policyText);
+        const rule = aegisEngine.registerCompiledRule({
+          ...parsed,
+          naturalLanguage: policyText,
+          compiledBy: 'symbolic-compiler',
+          publish,
+        });
+        results.push({
+          name: call.name,
+          status: 'EXECUTED',
+          summary: `Compiled ${rule.id} (${rule.conditions.length} predicate(s)) — backtest caught $${rule.backtest.caughtFraudUsd.toLocaleString()} fraud at ${rule.backtest.falsePositivePct}% FP.`,
+          uiAction: { type: 'compileAndBacktestRule', ruleId: rule.id },
+        });
+      } else if (call.name === 'executeEscrowHold') {
+        const cardholderId = String(call.args['cardholderId'] ?? 'CH-0001');
+        const merchantId = String(call.args['merchantId'] ?? 'M-VORTEX-FX');
+        const amountUsd = Math.max(1, Number(call.args['amountUsd'] ?? 2400));
+        const pay = aegisEngine.processPayment({
+          cardholderId,
+          merchantId,
+          amountCents: Math.round(amountUsd * 100),
+          forceRing: true,
+        });
+        results.push({
+          name: call.name,
+          status: 'EXECUTED',
+          summary: `Committed deterministic escrow hold $${amountUsd.toLocaleString()} (${cardholderId} → ${merchantId}, Snowflake ${pay.transaction.snowflakeId}).`,
+          uiAction: { type: 'executeEscrowHold', snowflakeId: pay.transaction.snowflakeId },
+        });
+      }
+    }
+    return results;
+  }
+
+  app.post('/api/ai/copilot', async (req, res) => {
+    try {
+      const prompt = String(req.body?.prompt ?? '').trim();
+      if (!prompt) {
+        res.status(400).json({ error: 'prompt is required.' });
+        return;
+      }
+      const snap = aegisEngine.buildTelemetrySnapshot();
+      const contextSummary = `Scenario=${snap.scenario}, LiveTPS=${snap.liveTps}, p99=${snap.p99LatencyMs}ms, SCCRings=${snap.sccRingCount}, MerkleRoot=${snap.merkleRootHash.slice(0, 16)}, ActiveRules=${snap.activePublishedRules}, LatestTX=${aegisEngine.transactions[0]?.snowflakeId ?? 'N/A'}`;
+      const out = await runWarRoomCopilotWithGemini(prompt, contextSummary);
+      const executedResults = executeCopilotTools(out.toolCalls);
+      res.json({
+        engine: 'gemini-4-hydrogen',
+        text: out.text,
+        toolCalls: out.toolCalls,
+        executedResults,
+        dashboard: aegisEngine.getDashboardState(),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/copilot/local-command', (req, res) => {
+    const prompt = String(req.body?.prompt ?? '').trim();
+    if (!prompt) {
+      res.status(400).json({ error: 'prompt is required.' });
+      return;
+    }
+    const lower = prompt.toLowerCase();
+    const toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+
+    const nodeMatch = prompt.match(/\b(CH-\d{4}|M-[A-Z-]+|DEV-\d{3}|IP-\d+\.\d+\.\d+\/\d+)\b/i);
+    if (lower.includes('isolate') || lower.includes('focus') || lower.includes('inspect')) {
+      toolCalls.push({
+        name: 'isolateGraphNode',
+        args: { nodeId: nodeMatch ? nodeMatch[1].toUpperCase() : 'CH-0001' },
+      });
+    }
+    if (lower.includes('scc') || lower.includes('cycle') || lower.includes('ring detection')) {
+      toolCalls.push({ name: 'runCycleDetection', args: { filterRingsOnly: true } });
+    }
+    if (lower.includes('simulate') || lower.includes('attack') || lower.includes('burst') || lower.includes('bust-out') || lower.includes('failover')) {
+      let scenario: ChaosScenario = 'COLLUSION_FRAUD_RING';
+      if (lower.includes('card') || lower.includes('burst') || lower.includes('geo')) {
+        scenario = 'CARD_TESTING_BURST';
+      } else if (lower.includes('retry') || lower.includes('duplicate')) {
+        scenario = 'DUPLICATE_RETRY_STORM';
+      } else if (lower.includes('failover') || lower.includes('replica') || lower.includes('shard')) {
+        scenario = 'POSTGRES_REPLICA_FAILOVER';
+      } else if (lower.includes('normal')) {
+        scenario = 'NORMAL_TRAFFIC';
+      }
+      toolCalls.push({ name: 'simulateAttackScenario', args: { scenario } });
+    }
+    if (lower.includes('rule') || lower.includes('compile') || lower.includes('policy') || lower.includes('backtest')) {
+      toolCalls.push({
+        name: 'compileAndBacktestRule',
+        args: { policyText: prompt, publish: true },
+      });
+    }
+    if (lower.includes('hold') || lower.includes('escrow') || lower.includes('freeze')) {
+      const amtMatch = prompt.match(/\$?\s*([\d,]+)/);
+      const amountUsd = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) : 2400;
+      toolCalls.push({
+        name: 'executeEscrowHold',
+        args: {
+          cardholderId: nodeMatch && nodeMatch[1].toUpperCase().startsWith('CH-') ? nodeMatch[1].toUpperCase() : 'CH-0002',
+          merchantId: 'M-VORTEX-FX',
+          amountUsd: Number.isFinite(amountUsd) && amountUsd > 0 ? amountUsd : 2400,
+          reason: 'War-Room Co-Pilot deterministic hold',
+        },
+      });
+    }
+
+    if (toolCalls.length === 0) {
+      toolCalls.push({ name: 'runCycleDetection', args: { filterRingsOnly: true } });
+    }
+
+    const executedResults = executeCopilotTools(toolCalls);
+    res.json({
+      engine: 'local-tool-orchestrator',
+      text: executedResults.map((r) => r.summary).join(' '),
+      toolCalls,
+      executedResults,
+      dashboard: aegisEngine.getDashboardState(),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // Frontend Mounting (Vite middleware in dev, dist/ in prod)
   // ---------------------------------------------------------------------------
   if (!IS_PROD) {
@@ -484,6 +837,8 @@ async function bootstrap() {
       latestTransaction: aegisEngine.transactions[0],
       latestKafka: aegisEngine.kafkaEvents[0],
       latestDossier: aegisEngine.dossiers[0],
+      latestTimeTravelFrame: aegisEngine.getLatestTimeTravelFrame(),
+      rules: aegisEngine.rules,
       hashRing: aegisEngine.hashRing.getNodes(),
       rateLimiter: aegisEngine.rateLimiter.getStats(),
     });

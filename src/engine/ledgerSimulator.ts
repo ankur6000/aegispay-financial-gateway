@@ -30,6 +30,8 @@ export interface SimJournalEntry {
   riskScore: number;
   shardId: number;
   createdAt: number;
+  prevHash: string;
+  entryHash: string;
   postings: SimLedgerPosting[];
 }
 
@@ -49,6 +51,8 @@ export class AcidLedgerSimulator {
   totalCreditsCents = 0;
   idempotencyHits = 0;
   idempotencyMisses = 0;
+  private lastEntryHash = '0000000000000000000000000000000000000000000000000000000000000000';
+  private entryHashesChrono: string[] = [];
 
   constructor() {
     this.accounts.set('ASSET_CARDHOLDER_CLEARING', {
@@ -181,6 +185,16 @@ export class AcidLedgerSimulator {
     this.totalDebitsCents += amountCents;
     this.totalCreditsCents += netMerchantCents + feeCents;
 
+    const prevHash = this.lastEntryHash;
+    const entryHash = crypto
+      .createHash('sha256')
+      .update(
+        `${prevHash}|${journalId}|${input.snowflakeId}|${input.idempotencyKey}|${amountCents}|${input.status}`,
+      )
+      .digest('hex');
+    this.lastEntryHash = entryHash;
+    this.entryHashesChrono.push(entryHash);
+
     const entry: SimJournalEntry = {
       id: journalId,
       snowflakeId: input.snowflakeId,
@@ -192,6 +206,8 @@ export class AcidLedgerSimulator {
       riskScore: input.riskScore,
       shardId: input.shardId,
       createdAt: now,
+      prevHash,
+      entryHash,
       postings,
     };
 
@@ -236,7 +252,41 @@ export class AcidLedgerSimulator {
     return Number(((this.idempotencyHits / total) * 100).toFixed(1));
   }
 
+  computeMerkleRoot(): string {
+    if (this.entryHashesChrono.length === 0) {
+      return crypto.createHash('sha256').update('AEGISPAY_GENESIS_LEDGER').digest('hex');
+    }
+    let layer = [...this.entryHashesChrono];
+    while (layer.length > 1) {
+      const next: string[] = [];
+      for (let i = 0; i < layer.length; i += 2) {
+        const left = layer[i];
+        const right = layer[i + 1] ?? left;
+        next.push(crypto.createHash('sha256').update(`${left}${right}`).digest('hex'));
+      }
+      layer = next;
+    }
+    return layer[0];
+  }
+
+  verifyMerkleChain(): boolean {
+    for (let i = 0; i < this.entries.length; i++) {
+      const e = this.entries[i];
+      const expected = crypto
+        .createHash('sha256')
+        .update(`${e.prevHash}|${e.id}|${e.snowflakeId}|${e.idempotencyKey}|${e.amountCents}|${e.status}`)
+        .digest('hex');
+      if (expected !== e.entryHash) return false;
+      if (i + 1 < this.entries.length && e.prevHash !== this.entries[i + 1].entryHash) {
+        return false;
+      }
+    }
+    return this.totalDebitsCents === this.totalCreditsCents;
+  }
+
   getSnapshot() {
+    const merkleRootHash = this.computeMerkleRoot();
+    const merkleValid = this.verifyMerkleChain();
     return {
       accounts: Array.from(this.accounts.values()),
       entries: this.entries.slice(0, 30),
@@ -245,6 +295,9 @@ export class AcidLedgerSimulator {
         totalDebitsCents: this.totalDebitsCents,
         totalCreditsCents: this.totalCreditsCents,
         balanced: this.totalDebitsCents === this.totalCreditsCents,
+        merkleRootHash,
+        merkleValid,
+        chainLength: this.entryHashesChrono.length,
       },
       idempotencyStats: {
         hits: this.idempotencyHits,

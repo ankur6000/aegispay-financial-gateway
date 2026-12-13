@@ -142,4 +142,28 @@ export interface TelemetrySnapshot {
   totalCreditsCents: number;
   ledgerBalanced: boolean;
   sccRingCount: number;
+  merkleRootHash: string;
+  merkleValid: boolean;
+  activePublishedRules: number;
+  cpuUsagePct: number;
+  gpuUsagePct: number;
+  memoryUsedPct: number;
+  cpuCores: number;
+  gpuRenderMs: number;
+}
+
+export interface TimeTravelFrame {
+  index: number;
+  timestamp: number;
+  scenario: ChaosScenario;
+  liveTps: number;
+  p99LatencyMs: number;
+  cacheHitRatePct: number;
+  preventedFraudUsd: number;
+  kafkaOffset: number;
+  merkleRootHash: string;
+  totalDebitsCents: number;
+  totalCreditsCents: number;
+  sccRingCount: number;
+  topTxSummary: string;
 }
