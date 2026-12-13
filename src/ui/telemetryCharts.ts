@@ -1,0 +1,233 @@
+import * as echarts from 'echarts';
+import type { TelemetrySnapshot } from '../engine/types.ts';
+
+export class TelemetryChartsSuite {
+  private tpsChart: echarts.ECharts | null = null;
+  private heatmapChart: echarts.ECharts | null = null;
+  private gaugeChart: echarts.ECharts | null = null;
+
+  mount(tpsEl: HTMLElement, heatmapEl: HTMLElement, gaugeEl: HTMLElement): void {
+    this.dispose();
+    this.tpsChart = echarts.init(tpsEl);
+    this.heatmapChart = echarts.init(heatmapEl);
+    this.gaugeChart = echarts.init(gaugeEl);
+  }
+
+  update(history: TelemetrySnapshot[], latest: TelemetrySnapshot): void {
+    if (this.tpsChart) {
+      const labels = history.map((h) =>
+        new Date(h.timestamp).toLocaleTimeString('en-US', {
+          hour12: false,
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      );
+      this.tpsChart.setOption({
+        backgroundColor: 'transparent',
+        animationDuration: 240,
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: '#0D121C',
+          borderColor: 'rgba(0,240,255,0.35)',
+          textStyle: { color: '#E6EDF7', fontFamily: 'JetBrains Mono' },
+        },
+        legend: {
+          data: ['Throughput (TPS)', 'Error Rate (%)'],
+          textStyle: { color: '#94A3B8', fontSize: 11 },
+          top: 2,
+          left: 'center',
+        },
+        grid: { left: 46, right: 44, top: 40, bottom: 26 },
+        xAxis: {
+          type: 'category',
+          data: labels,
+          axisLine: { lineStyle: { color: 'rgba(148,163,184,0.2)' } },
+          axisLabel: { color: '#64748B', fontSize: 10 },
+        },
+        yAxis: [
+          {
+            type: 'value',
+            name: 'TPS',
+            nameTextStyle: { color: '#64748B', fontSize: 10 },
+            splitLine: { lineStyle: { color: 'rgba(148,163,184,0.08)' } },
+            axisLabel: { color: '#94A3B8', fontSize: 10 },
+          },
+          {
+            type: 'value',
+            name: 'Err%',
+            min: 0,
+            max: 5,
+            nameTextStyle: { color: '#64748B', fontSize: 10 },
+            splitLine: { show: false },
+            axisLabel: { color: '#EF4444', fontSize: 10 },
+          },
+        ],
+        series: [
+          {
+            name: 'Throughput (TPS)',
+            type: 'line',
+            smooth: true,
+            showSymbol: false,
+            data: history.map((h) => h.liveTps),
+            lineStyle: { color: '#00F0FF', width: 2 },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: 'rgba(0, 240, 255, 0.32)' },
+                { offset: 1, color: 'rgba(0, 240, 255, 0.01)' },
+              ]),
+            },
+          },
+          {
+            name: 'Error Rate (%)',
+            type: 'line',
+            yAxisIndex: 1,
+            smooth: true,
+            showSymbol: false,
+            data: history.map((h) => h.errorRatePct),
+            lineStyle: { color: '#EF4444', width: 2 },
+          },
+        ],
+      });
+    }
+
+    if (this.heatmapChart) {
+      const slice = history.slice(-8);
+      const xLabels = slice.map((_, i) => `T-${slice.length - 1 - i}`);
+      const buckets = ['p50', 'p95', 'p99'];
+      const heatData: Array<[number, number, number]> = [];
+      slice.forEach((snap, xi) => {
+        heatData.push([xi, 0, Number(snap.p50LatencyMs.toFixed(1))]);
+        heatData.push([xi, 1, Number(snap.p95LatencyMs.toFixed(1))]);
+        heatData.push([xi, 2, Number(snap.p99LatencyMs.toFixed(1))]);
+      });
+
+      this.heatmapChart.setOption({
+        backgroundColor: 'transparent',
+        tooltip: {
+          position: 'top',
+          backgroundColor: '#0D121C',
+          borderColor: 'rgba(124,58,237,0.45)',
+          textStyle: { color: '#E6EDF7', fontFamily: 'JetBrains Mono' },
+        },
+        grid: { left: 38, right: 12, top: 14, bottom: 26 },
+        xAxis: {
+          type: 'category',
+          data: xLabels,
+          axisLabel: { color: '#64748B', fontSize: 10 },
+          splitArea: { show: true, areaStyle: { color: ['rgba(15,23,42,0.2)', 'rgba(15,23,42,0.35)'] } },
+        },
+        yAxis: {
+          type: 'category',
+          data: buckets,
+          axisLabel: { color: '#CBD5E1', fontSize: 11, fontFamily: 'JetBrains Mono' },
+        },
+        visualMap: {
+          min: 5,
+          max: 100,
+          show: false,
+          inRange: {
+            color: ['#0F766E', '#10B981', '#F59E0B', '#EF4444'],
+          },
+        },
+        series: [
+          {
+            name: 'Latency (ms)',
+            type: 'heatmap',
+            data: heatData,
+            label: {
+              show: true,
+              color: '#F8FAFC',
+              fontSize: 10,
+              fontFamily: 'JetBrains Mono',
+            },
+          },
+        ],
+      });
+    }
+
+    if (this.gaugeChart) {
+      this.gaugeChart.setOption({
+        backgroundColor: 'transparent',
+        series: [
+          {
+            type: 'gauge',
+            center: ['25%', '48%'],
+            radius: '54%',
+            min: 0,
+            max: 100,
+            axisLine: {
+              lineStyle: {
+                width: 7,
+                color: [
+                  [0.6, '#EF4444'],
+                  [0.85, '#F59E0B'],
+                  [1, '#10B981'],
+                ],
+              },
+            },
+            pointer: { itemStyle: { color: '#00F0FF' }, width: 3, length: '55%' },
+            axisTick: { show: false },
+            splitLine: { length: 6, lineStyle: { color: 'rgba(255,255,255,0.2)' } },
+            axisLabel: { show: false },
+            detail: {
+              valueAnimation: true,
+              formatter: '{value}%\nRedis Hit',
+              color: '#E6EDF7',
+              fontSize: 11,
+              lineHeight: 14,
+              fontFamily: 'JetBrains Mono',
+              offsetCenter: [0, '72%'],
+            },
+            data: [{ value: latest.cacheHitRatePct }],
+          },
+          {
+            type: 'gauge',
+            center: ['75%', '48%'],
+            radius: '54%',
+            min: 0,
+            max: 200,
+            axisLine: {
+              lineStyle: {
+                width: 7,
+                color: [
+                  [0.25, '#10B981'],
+                  [0.6, '#F59E0B'],
+                  [1, '#EF4444'],
+                ],
+              },
+            },
+            pointer: { itemStyle: { color: '#7C3AED' }, width: 3, length: '55%' },
+            axisTick: { show: false },
+            splitLine: { length: 6, lineStyle: { color: 'rgba(255,255,255,0.2)' } },
+            axisLabel: { show: false },
+            detail: {
+              valueAnimation: true,
+              formatter: '{value} msg\nKafka Lag',
+              color: '#E6EDF7',
+              fontSize: 11,
+              lineHeight: 14,
+              fontFamily: 'JetBrains Mono',
+              offsetCenter: [0, '72%'],
+            },
+            data: [{ value: latest.kafkaLag }],
+          },
+        ],
+      });
+    }
+  }
+
+  resize(): void {
+    this.tpsChart?.resize();
+    this.heatmapChart?.resize();
+    this.gaugeChart?.resize();
+  }
+
+  dispose(): void {
+    this.tpsChart?.dispose();
+    this.heatmapChart?.dispose();
+    this.gaugeChart?.dispose();
+    this.tpsChart = null;
+    this.heatmapChart = null;
+    this.gaugeChart = null;
+  }
+}

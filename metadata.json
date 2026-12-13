@@ -1,0 +1,6 @@
+{
+  "name": "AegisPay AI",
+  "description": "High-concurrency Payment Gateway, ACID Double-Entry Ledger, GPU-Accelerated Transaction Graph Engine, and Agentic AI Dispute & Fraud Resolution Platform.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

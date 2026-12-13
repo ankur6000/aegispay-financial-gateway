@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #05070b;
+    color: #e6edf7;
+    font-family: var(--font-sans);
+    overflow: hidden;
+  }
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.aegis-panel {
+  background: rgba(13, 18, 28, 0.88);
+  border: 1px solid rgba(0, 240, 255, 0.16);
+}
+
+.aegis-panel-violet {
+  background: rgba(13, 18, 28, 0.88);
+  border: 1px solid rgba(124, 58, 237, 0.28);
+}
+
+.aegis-panel-blur {
+  background: rgba(13, 18, 28, 0.78);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(0, 240, 255, 0.18);
+}
+
+/* Custom slim institutional scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(5, 7, 11, 0.7);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, 0.22);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 240, 255, 0.42);
+}
+
+/* Keep XR Blocks default button container tucked cleanly inside our XR stage if shown */
+#XRButtonWrapper {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
