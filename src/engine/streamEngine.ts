@@ -19,6 +19,13 @@ import {
   type HistoricalEventRecord,
   type RuleCondition,
 } from './ruleEngine.ts';
+import {
+  ContextualBanditEngine,
+  MlOpsGovernanceEngine,
+  computeGraphSageEmbeddings,
+  computeTransactionDnaSequence,
+  type BiometricEvaluationResult,
+} from './deepMlEngine.ts';
 import type {
   ChaosScenario,
   ChargebackDossier,
@@ -61,6 +68,8 @@ export class AegisStreamEngine {
   });
   readonly hashRing = new ConsistentHashRing(64);
   readonly ledger = new AcidLedgerSimulator();
+  readonly bandit = new ContextualBanditEngine();
+  readonly mlops = new MlOpsGovernanceEngine();
 
   scenario: ChaosScenario = 'NORMAL_TRAFFIC';
   nodes = new Map<string, GraphNodeData>();
@@ -430,6 +439,30 @@ export class AegisStreamEngine {
       this.upsertEdge('M-NEXUS-LUX', 'CH-0005', 5900, 0.92, 'PAYMENT', true);
       this.upsertEdge('CH-0005', 'CH-0004', 5800, 0.94, 'PAYMENT', true);
       this.recomputeForensics();
+    } else if (scenario === 'ADVERSARIAL_SMURFING') {
+      // Inject coordinated threshold-splitting ($790-$950) burst just below $1,000 rules
+      const smurfCh = 'CH-0006';
+      for (let k = 0; k < 4; k++) {
+        const splitCents = 79_500 + Math.round(this.rand() * 14_500);
+        this.processPayment({
+          cardholderId: smurfCh,
+          merchantId: 'M-VORTEX-FX',
+          amountCents: splitCents,
+          deviceId: 'DEV-001',
+          ipSubnet: 'IP-104.21.0/24',
+          country: 'SG',
+          forceRing: false,
+        });
+      }
+      this.upsertEdge('CH-0006', 'DEV-001', 0, 0.88, 'DEVICE_LINK', true);
+      this.upsertEdge('CH-0007', 'DEV-001', 0, 0.86, 'DEVICE_LINK', true);
+      this.upsertEdge('CH-0006', 'M-VORTEX-FX', 3450, 0.91, 'PAYMENT', true);
+      this.recomputeForensics();
+      this.emitKafka(
+        'fraud.ring.detected',
+        smurfCh,
+        'Adversarial Smurfing: 4x $795–$940 threshold-splitting burst caught by Temporal Transformer + GraphSAGE',
+      );
     }
   }
 
@@ -607,8 +640,19 @@ export class AegisStreamEngine {
       this.emitKafka('fraud.ring.detected', chId, `SCC cycle linked to ${devId} / ${mInfo.id}`);
     }
 
+    // Evaluate Contextual Bandit RL Policy & MLOps Shadow Router
+    const dnaQuick = computeTransactionDnaSequence(chId, this.transactions, this.scenario);
+    this.bandit.evaluateTransaction({
+      snowflakeId,
+      amountUsd: params.amountCents / 100,
+      riskScore: risk.ensembleRiskScore,
+      sequenceRisk: dnaQuick.sequenceRiskScore,
+      inFraudRing: inRing || dnaQuick.smurfingSplitDetected,
+    });
+    this.mlops.recordEvaluationBatch(1);
+
     let dossier: ChargebackDossier | null = null;
-    if (risk.ensembleRiskScore > 0.72 || inRing) {
+    if (risk.ensembleRiskScore > 0.72 || inRing || dnaQuick.smurfingSplitDetected) {
       dossier = this.triggerAgenticTriage(tx);
     }
 
@@ -618,6 +662,23 @@ export class AegisStreamEngine {
       rateLimited: !rl.allowed,
       idempotentReplay: ledgerRes.replayed,
     };
+  }
+
+  recordBiometricsBotAlert(result: BiometricEvaluationResult): void {
+    this.emitKafka(
+      'fraud.ring.detected',
+      'BIOMETRICS-BOT',
+      `Bot Velocity Alert: ${result.botProbabilityPct}% bot prob (curvature=${result.cursorCurvatureEntropy}, flightσ=${result.keystrokeFlightStdMs}ms)`,
+    );
+    this.processPayment({
+      cardholderId: 'CH-0003',
+      merchantId: 'M-VORTEX-FX',
+      amountCents: 91_500,
+      deviceId: 'DEV-001',
+      ipSubnet: 'IP-104.21.0/24',
+      country: 'SG',
+      forceRing: true,
+    });
   }
 
   triggerAgenticTriage(tx: TransactionEvent, aiNarrativeOverride?: string): ChargebackDossier {
@@ -647,17 +708,24 @@ export class AegisStreamEngine {
     const isRing = this.scenario === 'COLLUSION_FRAUD_RING' || (forceTriage && this.rand() < 0.5);
     const isBurst = this.scenario === 'CARD_TESTING_BURST';
     const isRetryStorm = this.scenario === 'DUPLICATE_RETRY_STORM';
+    const isSmurfing = this.scenario === 'ADVERSARIAL_SMURFING';
 
-    const chNum = isRing ? 1 + Math.floor(this.rand() * 4) : 5 + Math.floor(this.rand() * 58);
+    const chNum = isSmurfing
+      ? 6 + Math.floor(this.rand() * 3)
+      : isRing
+        ? 1 + Math.floor(this.rand() * 4)
+        : 5 + Math.floor(this.rand() * 58);
     const cardholderId = `CH-${String(chNum).padStart(4, '0')}`;
-    const merchant = isRing
+    const merchant = isRing || isSmurfing
       ? MERCHANTS[3]
       : MERCHANTS[Math.floor(this.rand() * MERCHANTS.length)];
-    const amountCents = isBurst
-      ? 100 + Math.floor(this.rand() * 99)
-      : isRing
-        ? 380_000 + Math.floor(this.rand() * 240_000)
-        : 4_500 + Math.floor(this.rand() * 95_000);
+    const amountCents = isSmurfing
+      ? 79_000 + Math.floor(this.rand() * 16_000) // $790-$950 threshold evasion splits
+      : isBurst
+        ? 100 + Math.floor(this.rand() * 99)
+        : isRing
+          ? 380_000 + Math.floor(this.rand() * 240_000)
+          : 4_500 + Math.floor(this.rand() * 95_000);
 
     const idemKey =
       isRetryStorm && this.transactions.length > 0
@@ -669,8 +737,8 @@ export class AegisStreamEngine {
       merchantId: merchant.id,
       amountCents,
       idempotencyKey: idemKey,
-      deviceId: isRing ? 'DEV-001' : `DEV-${String(3 + (chNum % 18)).padStart(3, '0')}`,
-      ipSubnet: isRing ? 'IP-104.21.0/24' : `IP-104.${22 + (chNum % 12)}.0/24`,
+      deviceId: isRing || isSmurfing ? 'DEV-001' : `DEV-${String(3 + (chNum % 18)).padStart(3, '0')}`,
+      ipSubnet: isRing || isSmurfing ? 'IP-104.21.0/24' : `IP-104.${22 + (chNum % 12)}.0/24`,
       country: isBurst ? GEO_HUBS[Math.floor(this.rand() * GEO_HUBS.length)].country : 'SG',
       forceRing: isRing,
     });
@@ -822,6 +890,25 @@ export class AegisStreamEngine {
     return this.timeTravelFrames[this.timeTravelFrames.length - 1] ?? null;
   }
 
+  getTransactionDna(cardholderId?: string) {
+    const ch = cardholderId || this.transactions[0]?.cardholderId || 'CH-0001';
+    return computeTransactionDnaSequence(ch, this.transactions, this.scenario);
+  }
+
+  getDeepMlSnapshot(focusCardholderId?: string) {
+    const targetCh = focusCardholderId || this.transactions[0]?.cardholderId || 'CH-0001';
+    return {
+      transactionDna: computeTransactionDnaSequence(targetCh, this.transactions, this.scenario),
+      graphSageEmbeddings: computeGraphSageEmbeddings(
+        Array.from(this.nodes.values()),
+        Array.from(this.edges.values()),
+        this.scenario,
+      ),
+      bandit: this.bandit.getState(),
+      mlops: this.mlops.computeState(this.transactions, this.scenario),
+    };
+  }
+
   getDashboardState() {
     return {
       telemetry: this.buildTelemetrySnapshot(),
@@ -834,6 +921,7 @@ export class AegisStreamEngine {
       ledger: this.ledger.getSnapshot(),
       hashRing: this.hashRing.getNodes(),
       rateLimiter: this.rateLimiter.getStats(),
+      deepMl: this.getDeepMlSnapshot(),
       graphStats: {
         nodeCount: this.nodes.size,
         edgeCount: this.edges.size,

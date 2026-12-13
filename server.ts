@@ -26,6 +26,7 @@ import {
   semanticMatchFraudPatterns,
 } from './src/services/geminiServer.ts';
 import { parsePolicyLocally } from './src/engine/ruleEngine.ts';
+import { scoreBiometricsTelemetry } from './src/engine/deepMlEngine.ts';
 
 const PORT = Number(process.env['PORT'] ?? 3000);
 const IS_PROD = process.env['NODE_ENV'] === 'production';
@@ -195,6 +196,7 @@ async function bootstrap() {
       'COLLUSION_FRAUD_RING',
       'CARD_TESTING_BURST',
       'POSTGRES_REPLICA_FAILOVER',
+      'ADVERSARIAL_SMURFING',
     ];
     if (!scenario || !valid.includes(scenario)) {
       res.status(400).json({ error: 'Invalid chaos scenario.' });
@@ -205,6 +207,48 @@ async function bootstrap() {
     res.json({
       scenario,
       snapshot,
+      dashboard: aegisEngine.getDashboardState(),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Deep Learning, Reinforcement Learning, Biometrics & MLOps Governance APIs
+  // ---------------------------------------------------------------------------
+  app.get('/api/ml/dna/:cardholderId', (req, res) => {
+    const cardholderId = String(req.params.cardholderId || 'CH-0001');
+    res.json({ dna: aegisEngine.getTransactionDna(cardholderId) });
+  });
+
+  app.post('/api/ml/bandit/appetite', (req, res) => {
+    const appetite = Number(req.body?.riskAppetite ?? 50);
+    if (!Number.isFinite(appetite) || appetite < 0 || appetite > 100) {
+      res.status(400).json({ error: 'riskAppetite must be between 0 and 100.' });
+      return;
+    }
+    const bandit = aegisEngine.bandit.setRiskAppetite(appetite);
+    res.json({ bandit, dashboard: aegisEngine.getDashboardState() });
+  });
+
+  app.post('/api/ml/biometrics/evaluate', (req, res) => {
+    const points = Array.isArray(req.body?.points) ? req.body.points : [];
+    const dwellMs = Array.isArray(req.body?.dwellMs) ? req.body.dwellMs : [];
+    const flightMs = Array.isArray(req.body?.flightMs) ? req.body.flightMs : [];
+    const triggerAlert = Boolean(req.body?.triggerAlert);
+    const result = scoreBiometricsTelemetry({ points, dwellMs, flightMs });
+    if (triggerAlert || result.classification === 'HEADLESS_BOT_DETECTED') {
+      aegisEngine.recordBiometricsBotAlert(result);
+    }
+    res.json({ result, dashboard: aegisEngine.getDashboardState() });
+  });
+
+  app.post('/api/ml/models/promote', (_req, res) => {
+    const currentMlops = aegisEngine.mlops.computeState(
+      aegisEngine.transactions,
+      aegisEngine.scenario,
+    );
+    aegisEngine.mlops.promoteChallenger(currentMlops.overallPsi);
+    res.json({
+      mlops: aegisEngine.mlops.computeState(aegisEngine.transactions, aegisEngine.scenario),
       dashboard: aegisEngine.getDashboardState(),
     });
   });
@@ -546,6 +590,7 @@ async function bootstrap() {
       'COLLUSION_FRAUD_RING',
       'CARD_TESTING_BURST',
       'POSTGRES_REPLICA_FAILOVER',
+      'ADVERSARIAL_SMURFING',
     ];
     const results: Array<{
       name: string;
@@ -841,6 +886,7 @@ async function bootstrap() {
       rules: aegisEngine.rules,
       hashRing: aegisEngine.hashRing.getNodes(),
       rateLimiter: aegisEngine.rateLimiter.getStats(),
+      deepMl: aegisEngine.getDeepMlSnapshot(),
     });
     for (const client of telemetryClients) {
       if (client.readyState === WebSocket.OPEN) {

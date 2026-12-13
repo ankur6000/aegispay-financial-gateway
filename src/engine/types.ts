@@ -11,7 +11,8 @@ export type ChaosScenario =
   | 'DUPLICATE_RETRY_STORM'
   | 'COLLUSION_FRAUD_RING'
   | 'CARD_TESTING_BURST'
-  | 'POSTGRES_REPLICA_FAILOVER';
+  | 'POSTGRES_REPLICA_FAILOVER'
+  | 'ADVERSARIAL_SMURFING';
 
 export interface GraphNodeData {
   id: string;

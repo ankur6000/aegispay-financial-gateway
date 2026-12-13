@@ -16,11 +16,19 @@ import {
   computeCounterfactualBoundary,
   type CompiledPolicyRule,
 } from './engine/ruleEngine.ts';
+import type {
+  BanditPolicyState,
+  GraphSagePoint,
+  MlOpsGovernanceState,
+  TransactionDnaAnalysis,
+} from './engine/deepMlEngine.ts';
 import { scoreTransactionRisk } from './engine/mlScorer.ts';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
 import { acousticAlerts } from './ui/acousticAlerts.ts';
 import { TransactionTopologyGraph, type GraphSelectionEvent } from './ui/graphCanvas.ts';
 import { AiLabView } from './ui/views/aiLabView.ts';
+import { BiometricsLabView } from './ui/views/biometricsLabView.ts';
+import { DeepMlOpsView } from './ui/views/deepMlOpsView.ts';
 import { LedgerView, type LedgerSnapshotPayload } from './ui/views/ledgerView.ts';
 import { RuleStudioView } from './ui/views/ruleStudioView.ts';
 import { TelemetryView } from './ui/views/telemetryView.ts';
@@ -32,12 +40,21 @@ type CanvasVizMode = '2d' | '3d';
 
 type ActiveTab =
   | 'topology'
+  | 'deepml'
+  | 'biometrics'
   | 'rulestudio'
   | 'telemetry'
   | 'ledger'
   | 'warroom'
   | 'spatialxr'
   | 'ailab';
+
+interface DeepMlSnapshotPayload {
+  transactionDna: TransactionDnaAnalysis;
+  graphSageEmbeddings: GraphSagePoint[];
+  bandit: BanditPolicyState;
+  mlops: MlOpsGovernanceState;
+}
 
 interface DashboardState {
   telemetry: TelemetrySnapshot;
@@ -58,6 +75,7 @@ interface DashboardState {
     windowMs: number;
     windowMaxRequests: number;
   };
+  deepMl?: DeepMlSnapshotPayload;
   graphStats: {
     nodeCount: number;
     edgeCount: number;
@@ -79,6 +97,7 @@ const SCENARIO_META: Array<{ id: ChaosScenario; label: string; desc: string }> =
   { id: 'DUPLICATE_RETRY_STORM', label: 'Duplicate Retry Storm', desc: 'Tests Redis SETNX Idempotency-Key deduplication' },
   { id: 'COLLUSION_FRAUD_RING', label: 'Synthetic Identity Bust-Out Ring', desc: 'Triggers Tarjan SCC wash-trading cycle & acoustic alerts' },
   { id: 'CARD_TESTING_BURST', label: 'Geo-Impossible Card-Testing Burst', desc: 'Tests Token Bucket throttling & impossible travel ML' },
+  { id: 'ADVERSARIAL_SMURFING', label: 'Adversarial Smurfing (Threshold Evasion)', desc: 'Rapid $790–$950 split structuring caught by Transformer + GraphSAGE' },
   { id: 'POSTGRES_REPLICA_FAILOVER', label: 'Shard Replica Failover', desc: 'Marks shard-pg-03 unhealthy & rebalances hash ring' },
 ];
 
@@ -100,10 +119,13 @@ class AegisCommandCenter {
   private graphEdges: GraphEdgeData[] = [];
   private selectedGraphNode: GraphSelectionEvent | null = null;
   private selected3DEntity: Arena3DSelection | null = null;
+  private selectedDnaOverride: TransactionDnaAnalysis | null = null;
   private lastSccCount = 0;
 
   private topologyGraph: TransactionTopologyGraph | null = null;
   private vaultArena3D: VaultArena3D | null = null;
+  private deepMlOpsView!: DeepMlOpsView;
+  private biometricsLabView!: BiometricsLabView;
   private ruleStudioView!: RuleStudioView;
   private telemetryView!: TelemetryView;
   private ledgerView!: LedgerView;
@@ -118,6 +140,8 @@ class AegisCommandCenter {
   private view3dLayerEl!: HTMLElement;
   private toolbar2dEl!: HTMLElement;
   private toolbar3dEl!: HTMLElement;
+  private stageDeepMlEl!: HTMLElement;
+  private stageBiometricsEl!: HTMLElement;
   private stageRuleStudioEl!: HTMLElement;
   private stageTelemetryEl!: HTMLElement;
   private stageLedgerEl!: HTMLElement;
@@ -227,6 +251,8 @@ class AegisCommandCenter {
           <nav aria-label="Command Center Navigation" class="w-48 lg:w-52 shrink-0 border-r border-cyan-500/15 bg-[#070A11] p-2.5 flex flex-col justify-between overflow-y-auto">
             <div class="space-y-1">
               ${this.navButton('topology', 'Topology Graph', 'Cyber-Financial SCC')}
+              ${this.navButton('deepml', 'Deep ML & MLOps', 'GraphSAGE, Bandit & PSI')}
+              ${this.navButton('biometrics', 'Biometrics & Bot Lab', 'Human vs Headless Bot')}
               ${this.navButton('rulestudio', 'Rule Studio', 'Neuro-Symbolic 5k')}
               ${this.navButton('telemetry', 'Telemetry & Systems', 'ECharts, Hash & Kafka')}
               ${this.navButton('ledger', 'ACID Ledger', 'Merkle & 50x Storm')}
@@ -351,7 +377,11 @@ class AegisCommandCenter {
               </div>
             </div>
 
-            <!-- Stage 1b: Neuro-Symbolic Rule Studio -->
+            <!-- Stage 1a: Deep ML & MLOps Engine -->
+            <div id="stage-deepml" class="h-full w-full hidden"></div>
+            <!-- Stage 1b: Behavioral Biometrics & Bot Lab -->
+            <div id="stage-biometrics" class="h-full w-full hidden"></div>
+            <!-- Stage 1c: Neuro-Symbolic Rule Studio -->
             <div id="stage-rulestudio" class="h-full w-full hidden"></div>
             <!-- Stage 2: Telemetry -->
             <div id="stage-telemetry" class="h-full w-full hidden"></div>
@@ -466,6 +496,8 @@ class AegisCommandCenter {
     this.view3dLayerEl = this.rootEl.querySelector('#view-3d-layer')!;
     this.toolbar2dEl = this.rootEl.querySelector('#toolbar-2d-controls')!;
     this.toolbar3dEl = this.rootEl.querySelector('#toolbar-3d-controls')!;
+    this.stageDeepMlEl = this.rootEl.querySelector('#stage-deepml')!;
+    this.stageBiometricsEl = this.rootEl.querySelector('#stage-biometrics')!;
     this.stageRuleStudioEl = this.rootEl.querySelector('#stage-rulestudio')!;
     this.stageTelemetryEl = this.rootEl.querySelector('#stage-telemetry')!;
     this.stageLedgerEl = this.rootEl.querySelector('#stage-ledger')!;
@@ -510,6 +542,11 @@ class AegisCommandCenter {
     this.topologyGraph = new TransactionTopologyGraph(sigmaContainer, (sel) => {
       this.selectedGraphNode = sel;
       if (sel) this.selected3DEntity = null;
+      if (sel && sel.node.kind === 'CARDHOLDER') {
+        void this.loadCardholderDna(sel.node.id);
+      } else {
+        this.selectedDnaOverride = null;
+      }
       this.renderInspector();
     });
 
@@ -519,6 +556,55 @@ class AegisCommandCenter {
       if (selection) this.selectedGraphNode = null;
       this.renderInspector();
     });
+
+    this.deepMlOpsView = new DeepMlOpsView({
+      onFocusGraphNode: (nodeId) => {
+        this.switchTab('topology');
+        requestAnimationFrame(() => {
+          this.topologyGraph?.selectNode(nodeId);
+        });
+      },
+      onTriggerScenario: async (scenario) => {
+        const res = await fetch('/api/chaos/scenario', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario }),
+        });
+        const data = await res.json();
+        if (data.dashboard) {
+          this.applyDashboard(data.dashboard as DashboardState);
+        }
+        await this.refreshGraph();
+      },
+      onBanditAppetiteChange: async (appetite) => {
+        const res = await fetch('/api/ml/bandit/appetite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ appetite }),
+        });
+        const data = await res.json();
+        if (data.dashboard) {
+          this.applyDashboard(data.dashboard as DashboardState);
+        }
+      },
+      onPromoteModel: async () => {
+        const res = await fetch('/api/ml/models/promote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actor: this.currentUser?.email ?? 'Principal ML Ops Lead' }),
+        });
+        const data = await res.json();
+        if (data.dashboard) {
+          this.applyDashboard(data.dashboard as DashboardState);
+        }
+      },
+    });
+    this.stageDeepMlEl.appendChild(this.deepMlOpsView.root);
+
+    this.biometricsLabView = new BiometricsLabView(async () => {
+      await this.refreshDashboard();
+    });
+    this.stageBiometricsEl.appendChild(this.biometricsLabView.root);
 
     this.ruleStudioView = new RuleStudioView(async () => {
       await this.refreshDashboard();
@@ -548,6 +634,18 @@ class AegisCommandCenter {
 
     this.aiLabView = new AiLabView();
     this.stageAiLabEl.appendChild(this.aiLabView.root);
+  }
+
+  private async loadCardholderDna(cardholderId: string): Promise<void> {
+    try {
+      const res = await fetch(`/api/ml/dna/${encodeURIComponent(cardholderId)}`);
+      if (!res.ok) return;
+      const dna = (await res.json()) as TransactionDnaAnalysis;
+      this.selectedDnaOverride = dna;
+      this.renderInspector();
+    } catch {
+      // keep default DNA
+    }
   }
 
   private bindGlobalControls(): void {
@@ -616,6 +714,7 @@ class AegisCommandCenter {
       this.inspectorDrawerEl.classList.toggle('hidden', this.inspectorCollapsed);
       this.topologyGraph?.resize();
       this.vaultArena3D?.resize();
+      this.deepMlOpsView.resize();
       this.telemetryView.resize();
     });
 
@@ -690,6 +789,7 @@ class AegisCommandCenter {
     window.addEventListener('resize', () => {
       this.topologyGraph?.resize();
       this.vaultArena3D?.resize();
+      this.deepMlOpsView.resize();
       this.telemetryView.resize();
       if (this.xrInitialized && !this.stageSpatialXrEl.classList.contains('hidden')) {
         const rect = this.stageSpatialXrEl.getBoundingClientRect();
@@ -955,6 +1055,8 @@ class AegisCommandCenter {
     this.activeTab = tab;
     const isUnifiedCanvas = tab === 'topology' || tab === 'spatialxr';
     this.stageTopologyEl.classList.toggle('hidden', !isUnifiedCanvas);
+    this.stageDeepMlEl.classList.toggle('hidden', tab !== 'deepml');
+    this.stageBiometricsEl.classList.toggle('hidden', tab !== 'biometrics');
     this.stageRuleStudioEl.classList.toggle('hidden', tab !== 'rulestudio');
     this.stageTelemetryEl.classList.toggle('hidden', tab !== 'telemetry');
     this.stageLedgerEl.classList.toggle('hidden', tab !== 'ledger');
@@ -973,6 +1075,8 @@ class AegisCommandCenter {
       this.vaultArena3D?.setVisible(false);
       if (tab === 'telemetry') {
         requestAnimationFrame(() => this.telemetryView.onShow());
+      } else if (tab === 'deepml') {
+        requestAnimationFrame(() => this.deepMlOpsView.resize());
       }
     }
   }
@@ -1140,6 +1244,16 @@ class AegisCommandCenter {
       recentSnowflakeIds: data.transactions.map((tx) => tx.snowflakeId),
     });
 
+    if (data.deepMl) {
+      this.deepMlOpsView.update({
+        transactionDna: data.deepMl.transactionDna,
+        graphSageEmbeddings: data.deepMl.graphSageEmbeddings,
+        bandit: data.deepMl.bandit,
+        mlops: data.deepMl.mlops,
+        scenario: t.scenario,
+      });
+    }
+
     this.ledgerView.update(data.ledger);
     this.warRoomView.update(data.dossiers, data.transactions);
     this.sync3DArena();
@@ -1194,6 +1308,7 @@ class AegisCommandCenter {
           rules?: CompiledPolicyRule[];
           hashRing?: HashRingNode[];
           rateLimiter?: DashboardState['rateLimiter'];
+          deepMl?: DeepMlSnapshotPayload;
         };
         if (msg.type === 'snapshot' && msg.payload) {
           this.applyDashboard(msg.payload);
@@ -1221,6 +1336,7 @@ class AegisCommandCenter {
           }
           if (msg.hashRing) this.dashboard.hashRing = msg.hashRing;
           if (msg.rateLimiter) this.dashboard.rateLimiter = msg.rateLimiter;
+          if (msg.deepMl) this.dashboard.deepMl = msg.deepMl;
           this.applyDashboard(this.dashboard);
         }
       } catch {
@@ -1255,6 +1371,7 @@ class AegisCommandCenter {
         <div id="path-trace-output" class="text-[11px] font-mono-num text-slate-400"></div>
       </div>
       <div id="inspector-ml-slot"></div>
+      <div id="inspector-dna-slot"></div>
       <div class="bg-slate-950/85 border border-violet-500/30 rounded-lg p-3 space-y-2.5">
         <div class="flex items-center justify-between">
           <span class="text-[11px] font-mono-num text-violet-300 font-semibold">COUNTERFACTUAL "WHAT-IF" SLIDERS</span>
@@ -1519,6 +1636,133 @@ class AegisCommandCenter {
       this.switchTab('warroom');
       await this.warRoomView.runTriage(latestTx.snowflakeId);
     });
+
+    const dnaSlot = this.inspectorContentEl.querySelector('#inspector-dna-slot');
+    const dna = this.selectedDnaOverride ?? this.dashboard?.deepMl?.transactionDna ?? null;
+    if (dnaSlot && dna) {
+      const riskPct = (dna.sequenceRiskScore * 100).toFixed(1);
+      const dnaFlagLabel = dna.smurfingSplitDetected
+        ? 'SMURFING SPLIT'
+        : dna.probeToBurstDetected
+          ? 'PROBE-TO-BURST'
+          : dna.sequenceRiskScore >= 0.65
+            ? 'SEQ ANOMALY'
+            : 'NOMINAL SEQ';
+      const dnaFlagClass =
+        dna.smurfingSplitDetected || dna.probeToBurstDetected || dna.sequenceRiskScore >= 0.7
+          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/45'
+          : dna.sequenceRiskScore >= 0.5
+            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45'
+            : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40';
+
+      const maxWeight = Math.max(0.18, ...dna.events.map((e) => e.attentionWeight));
+      const heatmapCells = dna.events
+        .map((ev) => {
+          const intensity = Math.min(1, ev.attentionWeight / maxWeight);
+          const isHot = ev.tag === 'SMURF_SPLIT' || ev.tag === 'PROBE_PING' || ev.tag === 'BURST_SPIKE';
+          const bg = isHot
+            ? `rgba(239, 68, 68, ${(0.18 + intensity * 0.62).toFixed(2)})`
+            : ev.tag === 'DEVICE_SWITCH'
+              ? `rgba(245, 158, 11, ${(0.18 + intensity * 0.56).toFixed(2)})`
+              : `rgba(0, 240, 255, ${(0.10 + intensity * 0.45).toFixed(2)})`;
+          const borderColor = isHot
+            ? 'rgba(248, 113, 113, 0.7)'
+            : ev.tag === 'DEVICE_SWITCH'
+              ? 'rgba(251, 191, 36, 0.6)'
+              : 'rgba(34, 211, 238, 0.45)';
+          const shortTag =
+            ev.tag === 'PROBE_PING'
+              ? 'PRB'
+              : ev.tag === 'SMURF_SPLIT'
+                ? 'SMF'
+                : ev.tag === 'BURST_SPIKE'
+                  ? 'BST'
+                  : ev.tag === 'DEVICE_SWITCH'
+                    ? 'DEV'
+                    : 'OK';
+          return `
+            <div title="#${ev.index} ${escapeHtml(ev.merchantId)} ($${ev.amountUsd.toFixed(2)}) • Attn ${(ev.attentionWeight * 100).toFixed(1)}% • ${ev.tag}" class="rounded px-1 py-1.5 text-center font-mono-num" style="background:${bg};border:1px solid ${borderColor}">
+              <div class="text-[8.5px] text-slate-200/90 leading-none">#${ev.index}</div>
+              <div class="text-[10px] font-bold text-white leading-tight mt-0.5">${Math.round(ev.attentionWeight * 100)}%</div>
+              <div class="text-[8px] text-slate-200/80 leading-none mt-0.5">${shortTag}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const timelineRows = dna.events
+        .map((ev) => {
+          const tLabel = new Date(ev.timestamp).toLocaleTimeString([], {
+            hour12: false,
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          const tagClass =
+            ev.tag === 'SMURF_SPLIT' || ev.tag === 'PROBE_PING' || ev.tag === 'BURST_SPIKE'
+              ? 'text-rose-300'
+              : ev.tag === 'DEVICE_SWITCH'
+                ? 'text-amber-300'
+                : 'text-slate-400';
+          return `
+            <div class="grid grid-cols-12 items-center gap-1 py-1 border-b border-slate-800/60 last:border-0 font-mono-num text-[10px]">
+              <span class="col-span-2 text-slate-500">#${ev.index} ${ev.index === 1 ? 'base' : `+${ev.deltaSecFromPrev}s`}</span>
+              <span class="col-span-3 text-slate-100 font-semibold text-right">$${ev.amountUsd.toFixed(2)}</span>
+              <span class="col-span-2 text-cyan-300 text-center">${escapeHtml(ev.mcc)}</span>
+              <span class="col-span-3 text-slate-400 truncate" title="${escapeHtml(ev.deviceId)} @ ${tLabel}">${escapeHtml(ev.deviceId)}</span>
+              <span class="col-span-2 text-right font-semibold ${tagClass}">${Math.round(ev.attentionWeight * 100)}%</span>
+            </div>
+          `;
+        })
+        .join('');
+
+      dnaSlot.innerHTML = `
+        <div class="bg-slate-950/90 border border-cyan-500/35 rounded-lg p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-mono-num text-cyan-300 font-semibold">TRANSACTION DNA TRANSFORMER</span>
+            <span class="px-1.5 py-0.5 rounded font-mono-num text-[9.5px] font-semibold ${dnaFlagClass}">${dnaFlagLabel} • ${riskPct}%</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5 font-mono-num text-[10px]">
+            <div class="bg-slate-900/90 border border-slate-800 rounded p-1.5">
+              <div class="text-[9px] text-slate-500">CARDHOLDER</div>
+              <div class="text-cyan-200 font-semibold truncate">${escapeHtml(dna.cardholderId)}</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded p-1.5">
+              <div class="text-[9px] text-slate-500">TIME ENTROPY</div>
+              <div class="${dna.interArrivalEntropy < 0.45 ? 'text-rose-300' : 'text-emerald-300'} font-semibold">${dna.interArrivalEntropy.toFixed(2)} H</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded p-1.5">
+              <div class="text-[9px] text-slate-500">AMT ACCEL</div>
+              <div class="${dna.amountAcceleration > 2.2 ? 'text-amber-300' : 'text-slate-100'} font-semibold">${dna.amountAcceleration.toFixed(1)}×</div>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex items-center justify-between font-mono-num text-[9.5px] text-slate-400">
+              <span>SELF-ATTENTION WEIGHT HEATMAP (8-EVENT SEQ)</span>
+              <span class="text-cyan-300">Peak #${dna.peakAttentionIndex + 1}</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1">${heatmapCells}</div>
+          </div>
+
+          <div class="bg-slate-900/75 border border-slate-800 rounded p-2">
+            <div class="grid grid-cols-12 gap-1 pb-1 mb-1 border-b border-slate-800 font-mono-num text-[9px] text-slate-500">
+              <span class="col-span-2">STEP</span>
+              <span class="col-span-3 text-right">AMT</span>
+              <span class="col-span-2 text-center">MCC</span>
+              <span class="col-span-3">DEVICE</span>
+              <span class="col-span-2 text-right">ATTN</span>
+            </div>
+            ${timelineRows}
+          </div>
+
+          <div class="p-2 rounded bg-slate-900/90 border border-cyan-500/20 text-[10.5px] text-slate-200 leading-snug">
+            ${escapeHtml(dna.explanation)}
+          </div>
+        </div>
+      `;
+    }
   }
 
   private toggleSearch(open: boolean): void {
