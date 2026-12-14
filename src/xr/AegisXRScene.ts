@@ -399,7 +399,7 @@ export class AegisXRScene extends xb.Script {
       },
       children: [
         new xb.UIText({
-          text: 'AEGISPAY SPATIAL TOPOLOGY',
+          text: 'AEGISPAY SHARD TOPOLOGY',
           style: { fontSize: 22, fontWeight: 'bold', color: '#00F0FF', textAlign: 'center' },
         }),
         this.cardMetricText,

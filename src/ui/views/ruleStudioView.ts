@@ -52,8 +52,8 @@ export class RuleStudioView {
     this.root.innerHTML = `
       <div class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-sm font-semibold tracking-wide text-slate-100">NEURO-SYMBOLIC RULE STUDIO & 5,000-EVENT BACKTESTER</h2>
-          <p class="text-xs text-slate-400">Compile natural-language risk policies into executable JSON ASTs, backtest against 5,000 historical events, and hot-publish to the live gateway stream.</p>
+          <h2 class="text-sm font-semibold tracking-wide text-slate-100">POLICY RULE BUILDER &amp; 5,000-EVENT BACKTESTER</h2>
+          <p class="text-xs text-slate-400">Write fraud rules in plain English, test them against 5,000 historical transactions, and publish approved rules to the live payment stream.</p>
         </div>
         <div id="rs-active-badge" class="px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-mono-num font-semibold">
           1 LIVE RULE ENFORCING
@@ -64,8 +64,8 @@ export class RuleStudioView {
         <!-- LEFT: COMPILER & AST -->
         <section class="aegis-panel rounded-xl p-4 xl:col-span-5 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">NATURAL-LANGUAGE POLICY COMPILER</h3>
-            <span class="text-[10px] font-mono-num text-slate-500">STRICT JSON AST SCHEMA</span>
+            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">PLAIN-ENGLISH RULE COMPILER</h3>
+            <span class="text-[10px] font-mono-num text-slate-500">STRUCTURED JSON POLICY</span>
           </div>
 
           <div class="flex flex-wrap gap-1.5">
@@ -87,10 +87,10 @@ export class RuleStudioView {
 
           <div class="flex flex-wrap gap-2">
             <button type="button" id="rs-btn-gemini" class="flex-1 px-3 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/55 text-cyan-200 text-xs font-semibold">
-              Compile with Gemini
+              Compile Smart Policy
             </button>
             <button type="button" id="rs-btn-local" class="flex-1 px-3 py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/55 text-violet-200 text-xs font-semibold">
-              Compile Locally (Fast)
+              Compile Locally (Instant)
             </button>
           </div>
 

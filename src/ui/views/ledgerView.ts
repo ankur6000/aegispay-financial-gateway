@@ -1,4 +1,5 @@
 import type { SimJournalEntry, SimLedgerAccount } from '../../engine/ledgerSimulator.ts';
+import type { RaftQuorumState, TransactionEvent } from '../../engine/types.ts';
 import { authFetch } from '../../lib/firebase.ts';
 
 export interface LedgerSnapshotPayload {
@@ -37,6 +38,7 @@ function escapeHtml(text: string): string {
 export class LedgerView {
   readonly root: HTMLElement;
   private invariantBannerEl!: HTMLElement;
+  private partitionBannerEl!: HTMLElement;
   private accountsGridEl!: HTMLElement;
   private entriesBodyEl!: HTMLElement;
   private authResultEl!: HTMLElement;
@@ -48,9 +50,14 @@ export class LedgerView {
   private cloudSyncBtn!: HTMLButtonElement;
   private isAuthenticated = false;
   private onRefreshDashboard: () => Promise<void>;
+  private onInspectZkp?: (snowflakeId: string) => void;
 
-  constructor(onRefreshDashboard: () => Promise<void>) {
+  constructor(
+    onRefreshDashboard: () => Promise<void>,
+    onInspectZkp?: (snowflakeId: string) => void,
+  ) {
     this.onRefreshDashboard = onRefreshDashboard;
+    this.onInspectZkp = onInspectZkp;
     this.root = document.createElement('div');
     this.root.className = 'h-full w-full overflow-y-auto p-4 lg:p-5 space-y-4';
     this.buildLayout();
@@ -59,6 +66,7 @@ export class LedgerView {
   private buildLayout(): void {
     this.root.innerHTML = `
       <div id="ledger-invariant-banner" class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"></div>
+      <div id="ledger-partition-banner" class="hidden rounded-xl p-3.5 border border-rose-500/55 bg-rose-950/35 flex flex-wrap items-center justify-between gap-3 font-mono-num text-xs"></div>
 
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <section class="aegis-panel rounded-xl p-4 space-y-3">
@@ -73,20 +81,20 @@ export class LedgerView {
             <label class="block">
               <span class="text-slate-400 block mb-1">Cardholder</span>
               <select id="pay-cardholder" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-slate-100">
-                <option value="CH-0008">CH-0008 (Normal)</option>
-                <option value="CH-0012">CH-0012 (Normal)</option>
-                <option value="CH-0001">CH-0001 (SCC Ring Seed)</option>
-                <option value="CH-0002">CH-0002 (SCC Ring Seed)</option>
+                <option value="CH-0008">Neha Verma (CH-0008)</option>
+                <option value="CH-0012">Rachel Foster (CH-0012)</option>
+                <option value="CH-0001">Rohan Mehta (CH-0001 · Ring)</option>
+                <option value="CH-0002">Priya Sharma (CH-0002 · Ring)</option>
               </select>
             </label>
             <label class="block">
               <span class="text-slate-400 block mb-1">Merchant</span>
               <select id="pay-merchant" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-slate-100">
-                <option value="M-APEX-CLOUD">M-APEX-CLOUD</option>
-                <option value="M-SOLAR-PAY">M-SOLAR-PAY</option>
-                <option value="M-STRATOS-AIR">M-STRATOS-AIR</option>
-                <option value="M-VORTEX-FX">M-VORTEX-FX (High Risk)</option>
-                <option value="M-VELO-EX">M-VELO-EX (High Risk)</option>
+                <option value="M-APEX-CLOUD">Pinecrest Cloud Services</option>
+                <option value="M-SOLAR-PAY">Clearbrook Billing</option>
+                <option value="M-STRATOS-AIR">Bluewater Airlines</option>
+                <option value="M-VORTEX-FX">Northstar Currency Exchange (High Risk)</option>
+                <option value="M-VELO-EX">Harbor Wire Transfer (High Risk)</option>
               </select>
             </label>
             <label class="block">
@@ -152,6 +160,7 @@ export class LedgerView {
                   <th class="p-2 border-b border-slate-800">Idempotency Key</th>
                   <th class="p-2 border-b border-slate-800">Debits / Credits</th>
                   <th class="p-2 border-b border-slate-800">SHA-256 Hash</th>
+                  <th class="p-2 border-b border-slate-800">ZK-KYC Proof</th>
                   <th class="p-2 border-b border-slate-800">Status</th>
                 </tr>
               </thead>
@@ -163,6 +172,7 @@ export class LedgerView {
     `;
 
     this.invariantBannerEl = this.root.querySelector('#ledger-invariant-banner')!;
+    this.partitionBannerEl = this.root.querySelector('#ledger-partition-banner')!;
     this.accountsGridEl = this.root.querySelector('#ledger-accounts-grid')!;
     this.entriesBodyEl = this.root.querySelector('#ledger-entries-body')!;
     this.authResultEl = this.root.querySelector('#pay-auth-result')!;
@@ -308,7 +318,11 @@ export class LedgerView {
     }
   }
 
-  update(ledger: LedgerSnapshotPayload): void {
+  update(
+    ledger: LedgerSnapshotPayload,
+    raftQuorum?: RaftQuorumState,
+    transactions?: TransactionEvent[],
+  ): void {
     const balanced = ledger.invariant.balanced;
     const merkleValid = ledger.invariant.merkleValid ?? true;
     const merkleShort = ledger.invariant.merkleRootHash
@@ -338,6 +352,25 @@ export class LedgerView {
       </div>
     `;
 
+    if (raftQuorum?.partitionActive) {
+      this.partitionBannerEl.classList.remove('hidden');
+      this.partitionBannerEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/60 text-rose-200 font-bold">
+            SPLIT-BRAIN PARTITION · RAFT TERM #${raftQuorum.term}
+          </span>
+          <span class="text-emerald-300">
+            Majority (${raftQuorum.majorityCount}/${raftQuorum.totalNodes} Shards · Leader ${escapeHtml(raftQuorum.leaderShard)}): Quorum Active — Committing
+          </span>
+        </div>
+        <div class="text-rose-200">
+          Minority (${escapeHtml(raftQuorum.partitionedShardIds.join(', '))}): Writes Safely Halted (<span class="text-amber-300 font-bold">${raftQuorum.minorityWritesHaltedCount}</span> fenced · Zero Divergence)
+        </div>
+      `;
+    } else {
+      this.partitionBannerEl.classList.add('hidden');
+    }
+
     this.accountsGridEl.innerHTML = ledger.accounts
       .map(
         (acct) => `
@@ -352,6 +385,13 @@ export class LedgerView {
       `,
       )
       .join('');
+
+    const txBySnowflake = new Map<string, TransactionEvent>();
+    if (Array.isArray(transactions)) {
+      for (const tx of transactions) {
+        txBySnowflake.set(tx.snowflakeId, tx);
+      }
+    }
 
     this.entriesBodyEl.innerHTML = ledger.entries
       .slice(0, 18)
@@ -369,6 +409,18 @@ export class LedgerView {
               ? 'text-amber-300 bg-amber-500/15 border-amber-500/35'
               : 'text-rose-300 bg-rose-500/15 border-rose-500/35';
 
+        const matchedTx = txBySnowflake.get(entry.snowflakeId);
+        const zkp = matchedTx?.zkpAttestation;
+        const zkpCellHtml = zkp
+          ? `<button type="button" data-zkp-tx="${escapeHtml(entry.snowflakeId)}" class="zkp-badge-btn px-2 py-0.5 rounded border text-[10px] font-mono-num transition-colors ${
+              zkp.verified
+                ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/50 text-amber-200'
+            }" title="Inspect Groth16 zk-SNARK compliance proof ${escapeHtml(zkp.proofHash)}">
+              ZK-KYC ${escapeHtml(zkp.proofHash.slice(0, 8))}…
+            </button>`
+          : `<span class="text-slate-500 text-[10px]">Domestic</span>`;
+
         return `
           <tr class="hover:bg-slate-900/60">
             <td class="p-2 text-cyan-300">${escapeHtml(entry.snowflakeId)}</td>
@@ -376,10 +428,18 @@ export class LedgerView {
             <td class="p-2 text-slate-400 max-w-[140px] truncate">${escapeHtml(entry.idempotencyKey)}</td>
             <td class="p-2 text-slate-200">${fmtUsd(debitSum)} / ${fmtUsd(creditSum)}</td>
             <td class="p-2 text-violet-300" title="${escapeHtml(entry.entryHash ?? '')}">${escapeHtml((entry.entryHash ?? '').slice(0, 10))}…</td>
+            <td class="p-2">${zkpCellHtml}</td>
             <td class="p-2"><span class="px-2 py-0.5 rounded border text-[10px] ${statusClass}">${escapeHtml(entry.status)}</span></td>
           </tr>
         `;
       })
       .join('');
+
+    this.entriesBodyEl.querySelectorAll('.zkp-badge-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const txId = btn.getAttribute('data-zkp-tx');
+        if (txId && this.onInspectZkp) this.onInspectZkp(txId);
+      });
+    });
   }
 }

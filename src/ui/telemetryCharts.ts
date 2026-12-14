@@ -250,73 +250,112 @@ export class TelemetryChartsSuite {
     }
 
     if (this.gaugeChart) {
-      this.gaugeChart.setOption({
-        backgroundColor: 'transparent',
-        series: [
-          {
-            type: 'gauge',
-            center: ['25%', '48%'],
-            radius: '54%',
-            min: 0,
-            max: 100,
-            axisLine: {
-              lineStyle: {
+      this.gaugeChart.setOption(
+        {
+          backgroundColor: 'transparent',
+          animation: true,
+          animationDuration: 550,
+          animationDurationUpdate: 720,
+          animationEasingUpdate: 'cubicOut',
+          series: [
+            {
+              id: 'redis-hit-gauge',
+              type: 'gauge',
+              center: ['25%', '48%'],
+              radius: '56%',
+              min: 40,
+              max: 100,
+              progress: {
+                show: true,
                 width: 7,
-                color: [
-                  [0.6, '#EF4444'],
-                  [0.85, '#F59E0B'],
-                  [1, '#10B981'],
-                ],
+                itemStyle: { color: 'rgba(0, 240, 255, 0.22)' },
               },
+              axisLine: {
+                lineStyle: {
+                  width: 7,
+                  color: [
+                    [0.45, '#EF4444'],
+                    [0.78, '#F59E0B'],
+                    [1, '#10B981'],
+                  ],
+                },
+              },
+              pointer: {
+                itemStyle: { color: '#00F0FF', shadowColor: 'rgba(0,240,255,0.65)', shadowBlur: 8 },
+                width: 3.5,
+                length: '58%',
+              },
+              anchor: {
+                show: true,
+                showAbove: true,
+                size: 7,
+                itemStyle: { color: '#05070B', borderColor: '#00F0FF', borderWidth: 2 },
+              },
+              axisTick: { show: false },
+              splitLine: { length: 6, lineStyle: { color: 'rgba(255,255,255,0.22)' } },
+              axisLabel: { show: false },
+              detail: {
+                valueAnimation: true,
+                formatter: (v: number) => `${v.toFixed(1)}%\nRedis Hit`,
+                color: '#E6EDF7',
+                fontSize: 11,
+                lineHeight: 14,
+                fontFamily: 'JetBrains Mono',
+                offsetCenter: [0, '72%'],
+              },
+              data: [{ value: Number(latest.cacheHitRatePct.toFixed(1)) }],
             },
-            pointer: { itemStyle: { color: '#00F0FF' }, width: 3, length: '55%' },
-            axisTick: { show: false },
-            splitLine: { length: 6, lineStyle: { color: 'rgba(255,255,255,0.2)' } },
-            axisLabel: { show: false },
-            detail: {
-              valueAnimation: true,
-              formatter: '{value}%\nRedis Hit',
-              color: '#E6EDF7',
-              fontSize: 11,
-              lineHeight: 14,
-              fontFamily: 'JetBrains Mono',
-              offsetCenter: [0, '72%'],
-            },
-            data: [{ value: latest.cacheHitRatePct }],
-          },
-          {
-            type: 'gauge',
-            center: ['75%', '48%'],
-            radius: '54%',
-            min: 0,
-            max: 200,
-            axisLine: {
-              lineStyle: {
+            {
+              id: 'kafka-lag-gauge',
+              type: 'gauge',
+              center: ['75%', '48%'],
+              radius: '56%',
+              min: 0,
+              max: 200,
+              progress: {
+                show: true,
                 width: 7,
-                color: [
-                  [0.25, '#10B981'],
-                  [0.6, '#F59E0B'],
-                  [1, '#EF4444'],
-                ],
+                itemStyle: { color: 'rgba(124, 58, 237, 0.25)' },
               },
+              axisLine: {
+                lineStyle: {
+                  width: 7,
+                  color: [
+                    [0.25, '#10B981'],
+                    [0.6, '#F59E0B'],
+                    [1, '#EF4444'],
+                  ],
+                },
+              },
+              pointer: {
+                itemStyle: { color: '#8B5CF6', shadowColor: 'rgba(139,92,246,0.65)', shadowBlur: 8 },
+                width: 3.5,
+                length: '58%',
+              },
+              anchor: {
+                show: true,
+                showAbove: true,
+                size: 7,
+                itemStyle: { color: '#05070B', borderColor: '#8B5CF6', borderWidth: 2 },
+              },
+              axisTick: { show: false },
+              splitLine: { length: 6, lineStyle: { color: 'rgba(255,255,255,0.22)' } },
+              axisLabel: { show: false },
+              detail: {
+                valueAnimation: true,
+                formatter: (v: number) => `${Math.round(v)} msg\nKafka Lag`,
+                color: '#E6EDF7',
+                fontSize: 11,
+                lineHeight: 14,
+                fontFamily: 'JetBrains Mono',
+                offsetCenter: [0, '72%'],
+              },
+              data: [{ value: Math.round(latest.kafkaLag) }],
             },
-            pointer: { itemStyle: { color: '#7C3AED' }, width: 3, length: '55%' },
-            axisTick: { show: false },
-            splitLine: { length: 6, lineStyle: { color: 'rgba(255,255,255,0.2)' } },
-            axisLabel: { show: false },
-            detail: {
-              valueAnimation: true,
-              formatter: '{value} msg\nKafka Lag',
-              color: '#E6EDF7',
-              fontSize: 11,
-              lineHeight: 14,
-              fontFamily: 'JetBrains Mono',
-              offsetCenter: [0, '72%'],
-            },
-            data: [{ value: latest.kafkaLag }],
-          },
-        ],
-      });
+          ],
+        },
+        false,
+      );
     }
   }
 

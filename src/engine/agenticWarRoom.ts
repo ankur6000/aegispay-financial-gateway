@@ -37,8 +37,8 @@ const POLICY_CORPUS: PolicyDoc[] = [
     keywords: ['testing', 'burst', 'micro', 'credential', 'subnet', 'throttle'],
   },
   {
-    code: 'AEGIS-SLA-02',
-    network: 'AegisPay Settlement Invariant',
+    code: 'AP-SLA-02',
+    network: 'AegisPay Settlement Policy',
     title: 'Zero-Loss Bounded Autonomy Arbitration Gate',
     rule: 'Escalate to HITL analyst if amount >= $15,000 or model disagreement exceeds 0.35; auto-settle only below 0.42 risk.',
     keywords: ['escrow', 'settle', 'high-value', 'hitl', 'escalate', 'sla'],
@@ -225,7 +225,7 @@ export function runAgenticDisputePipeline(
 
   const narrativeSummary =
     aiNarrativeOverride ??
-    `AegisPay Agentic War Room evaluated Snowflake ${tx.snowflakeId} ($${(tx.amountCents / 100).toFixed(2)} at ${tx.merchantId}). ` +
+    `AegisPay Dispute Desk evaluated transaction ${tx.snowflakeId} ($${(tx.amountCents / 100).toFixed(2)} at ${tx.merchantId}). ` +
       `Graph Forensics (${graphContext.sccCount} SCC rings, PageRank ${graphContext.pageRankRisk.toFixed(2)}) and ML Ensemble (${(tx.risk.ensembleRiskScore * 100).toFixed(1)}%) ` +
       `triggered ${policy.code}. Deterministic Arbitrator issued signed decision ${arbitration.action}.`;
 

@@ -97,6 +97,12 @@ export class ConsistentHashRing {
     };
   }
 
+  getPrimaryShardForKey(key: string): HashRingNode {
+    const all = this.getNodes();
+    const h = fnv1a32(key);
+    return all[h % all.length];
+  }
+
   getNodes(): HashRingNode[] {
     return Array.from(this.nodes.values());
   }

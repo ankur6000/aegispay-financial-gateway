@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
@@ -36,12 +37,116 @@ async function bootstrap() {
   app.use(cors());
   app.use(express.json({ limit: '20mb' }));
 
+  const sessionSecret =
+    process.env['SESSION_SECRET'] || crypto.randomBytes(32).toString('hex');
+  const revokedTokens = new Set<string>();
+
+  const sha256Buf = (value: string) =>
+    crypto.createHash('sha256').update(value, 'utf8').digest();
+
+  const safeEqualStr = (a: string, b: string) =>
+    crypto.timingSafeEqual(sha256Buf(a), sha256Buf(b));
+
+  const signOperatorToken = (userId: string): string => {
+    const payload = Buffer.from(
+      JSON.stringify({
+        userId,
+        fullName: 'Rohan Mehta',
+        role: 'Lead Risk Analyst',
+        issuedAt: Date.now(),
+        nonce: crypto.randomBytes(8).toString('hex'),
+      }),
+      'utf8',
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', sessionSecret)
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  };
+
+  const verifyOperatorToken = (
+    token: string,
+  ): { userId: string; fullName: string; role: string } | null => {
+    if (!token || revokedTokens.has(token)) return null;
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payload, sig] = parts;
+    const expected = crypto
+      .createHmac('sha256', sessionSecret)
+      .update(payload)
+      .digest('base64url');
+    if (!safeEqualStr(sig, expected)) return null;
+    try {
+      const parsed = JSON.parse(
+        Buffer.from(payload, 'base64url').toString('utf8'),
+      ) as { userId?: string; fullName?: string; role?: string };
+      if (!parsed.userId) return null;
+      return {
+        userId: parsed.userId,
+        fullName: parsed.fullName ?? 'Rohan Mehta',
+        role: parsed.role ?? 'Lead Risk Analyst',
+      };
+    } catch {
+      return null;
+    }
+  };
+
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      service: 'aegispay-ai-core',
+      service: 'aegispay',
       timestamp: Date.now(),
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Server-Side Operator Sign-In / Session Verification (User ID 001 / Pass 001)
+  // ---------------------------------------------------------------------------
+  app.post('/api/auth/login', (req, res) => {
+    const submittedId = String(req.body?.userId ?? '').trim();
+    const submittedPass = String(req.body?.password ?? '').trim();
+    const expectedId = (process.env['DEMO_USER_ID'] || '001').trim();
+    const expectedPass = (process.env['DEMO_PASSWORD'] || '001').trim();
+
+    if (!submittedId || !submittedPass) {
+      res.status(400).json({ error: 'Please enter both User ID and Password.' });
+      return;
+    }
+
+    if (!safeEqualStr(submittedId, expectedId) || !safeEqualStr(submittedPass, expectedPass)) {
+      res.status(401).json({ error: 'Invalid User ID or Password. Use 001 / 001 to sign in.' });
+      return;
+    }
+
+    const token = signOperatorToken(expectedId);
+    res.json({
+      authenticated: true,
+      token,
+      operator: {
+        userId: expectedId,
+        fullName: 'Rohan Mehta',
+        role: 'Lead Risk Analyst',
+      },
+    });
+  });
+
+  app.get('/api/auth/session', (req, res) => {
+    const authHeader = req.header('Authorization') ?? '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const operator = verifyOperatorToken(token);
+    if (!operator) {
+      res.status(401).json({ authenticated: false });
+      return;
+    }
+    res.json({ authenticated: true, operator });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const authHeader = req.header('Authorization') ?? '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (token) revokedTokens.add(token);
+    res.json({ authenticated: false });
   });
 
   // ---------------------------------------------------------------------------
@@ -209,6 +314,60 @@ async function bootstrap() {
       snapshot,
       dashboard: aegisEngine.getDashboardState(),
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Split-Brain Network Partition, ISO 8583 Wire, ZK-KYC & SRE Postmortem APIs
+  // ---------------------------------------------------------------------------
+  app.post('/api/chaos/partition', (req, res) => {
+    const nextActive =
+      typeof req.body?.active === 'boolean'
+        ? req.body.active
+        : !aegisEngine.networkPartitionActive;
+    const raftQuorum = aegisEngine.setNetworkPartition(nextActive);
+    // Run 3 quick simulation steps so both majority commits and minority write halts appear immediately
+    aegisEngine.stepSimulation(false);
+    if (nextActive) {
+      // Force one payment deterministically routed across the cluster so halted write counter reflects live fencing
+      aegisEngine.processPayment({
+        cardholderId: 'CH-0011',
+        merchantId: 'M-APEX-CLOUD',
+        amountCents: 38_400,
+        country: 'UK',
+      });
+      aegisEngine.processPayment({
+        cardholderId: 'CH-0014',
+        merchantId: 'M-SOLAR-PAY',
+        amountCents: 19_200,
+        country: 'DE',
+      });
+    }
+    res.json({
+      raftQuorum: aegisEngine.getRaftQuorumState(),
+      dashboard: aegisEngine.getDashboardState(),
+    });
+  });
+
+  app.get('/api/iso8583/frames', (_req, res) => {
+    res.json({
+      frames: aegisEngine.iso8583Frames.slice(0, 20),
+      count: aegisEngine.iso8583Frames.length,
+    });
+  });
+
+  app.post('/api/zkp/verify', (req, res) => {
+    const snowflakeId = req.body?.snowflakeId ? String(req.body.snowflakeId).trim() : undefined;
+    const result = aegisEngine.verifyTransactionZkp(snowflakeId);
+    if (!result) {
+      res.status(404).json({ error: 'No cross-border ZK-KYC attestation found for this transaction.' });
+      return;
+    }
+    res.json(result);
+  });
+
+  app.get('/api/sre/postmortem', (_req, res) => {
+    const report = aegisEngine.getPostmortemReport();
+    res.json(report);
   });
 
   // ---------------------------------------------------------------------------
@@ -880,6 +1039,8 @@ async function bootstrap() {
       type: 'tick',
       telemetry: snap,
       latestTransaction: aegisEngine.transactions[0],
+      latestIso8583: aegisEngine.iso8583Frames[0],
+      raftQuorum: aegisEngine.getRaftQuorumState(),
       latestKafka: aegisEngine.kafkaEvents[0],
       latestDossier: aegisEngine.dossiers[0],
       latestTimeTravelFrame: aegisEngine.getLatestTimeTravelFrame(),
@@ -896,7 +1057,7 @@ async function bootstrap() {
   }, 1500);
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`AegisPay AI server listening on http://0.0.0.0:${PORT}`);
+    console.log(`AegisPay server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

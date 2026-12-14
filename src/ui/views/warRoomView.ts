@@ -51,25 +51,25 @@ export class WarRoomView {
     this.root.innerHTML = `
       <div class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-sm font-semibold tracking-wide text-slate-100">AGENTIC AI "ZERO-LOSS" DISPUTE & MULTIMODAL FORENSICS WAR ROOM</h2>
-          <p class="text-xs text-slate-400">Bounded Autonomy: Multimodal Receipt Cross-Check + Parallel Investigation → Deterministic Settlement Arbitrator</p>
+          <h2 class="text-sm font-semibold tracking-wide text-slate-100">CHARGEBACK DISPUTE DESK &amp; RECEIPT VERIFICATION</h2>
+          <p class="text-xs text-slate-400">Automated Evidence Gathering + Receipt Cross-Check → Deterministic Settlement Review &amp; Analyst Override</p>
         </div>
         <div id="warroom-status-banner" class="text-xs font-mono-num text-cyan-300"></div>
       </div>
 
-      <!-- MULTIMODAL RECEIPT & INVOICE DISPUTE FORENSICS -->
+      <!-- RECEIPT & INVOICE DISPUTE VERIFICATION -->
       <section class="aegis-panel-violet rounded-xl p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">MULTIMODAL RECEIPT & INVOICE FORENSICS (GEMINI VISION + LEDGER CROSS-CHECK)</h3>
-            <p class="text-[11px] text-slate-400">Drop a receipt image (PNG/JPG) or invoice PDF to extract merchant, line items, tax, and timestamps against authoritative ACID Ledger telemetry.</p>
+            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">RECEIPT &amp; INVOICE VERIFICATION (DOCUMENT SCAN + LEDGER CROSS-CHECK)</h3>
+            <p class="text-[11px] text-slate-400">Drop a receipt image (PNG/JPG) or invoice PDF to verify merchant name, line items, tax math, and timestamps against ledger records.</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" id="wr-btn-sample-receipt" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-semibold">
-              Generate & Inspect Sample Tampered Receipt (PNG)
+              Generate Sample Tampered Receipt (PNG)
             </button>
             <button type="button" id="wr-btn-gemini-audit" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold disabled:opacity-45" disabled>
-              Audit with Gemini Multimodal
+              Verify Receipt Against Ledger
             </button>
           </div>
         </div>

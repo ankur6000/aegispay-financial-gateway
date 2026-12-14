@@ -262,7 +262,7 @@ export class BiometricsLabView {
       });
     }
 
-    const botName = 'BOT_HEADLESS_CARDER_99';
+    const botName = 'AUTO_TEST_ACCOUNT_01';
     for (let i = 0; i < botName.length; i++) {
       this.nameInput.value = botName.slice(0, i + 1);
       this.dwellMs.push(12);

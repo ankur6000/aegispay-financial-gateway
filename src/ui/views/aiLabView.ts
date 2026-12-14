@@ -38,69 +38,69 @@ export class AiLabView {
     this.root.innerHTML = `
       <div class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-semibold tracking-wide text-slate-100">GEMINI INTELLIGENCE & REGULATORY GROUNDING LAB</h2>
-          <p class="text-xs text-slate-400">Server-proxied Search Grounding, Maps Geo-Verification, Document Parsing, Embeddings & Live Speech Translation</p>
+          <h2 class="text-sm font-semibold tracking-wide text-slate-100">COMPLIANCE RESEARCH, LOCATION CHECK &amp; DOCUMENT TOOLS</h2>
+          <p class="text-xs text-slate-400">Regulatory Search, Merchant Location Check, Dispute Document Parser, Pattern Matching &amp; Live Speech Translation</p>
         </div>
-        <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">SERVER PROXY /api/ai/*</span>
+        <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">SECURE SERVER PROXY</span>
       </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <!-- 1. Google Search Grounding -->
+        <!-- 1. Regulatory Search -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">1. SEARCH-GROUNDED REGULATORY & THREAT INTEL</h3>
-            <span class="font-mono-num text-[10px] text-slate-400">gemini-4-hydrogen + googleSearch</span>
+            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">1. REGULATORY &amp; CARD NETWORK LOOKUP</h3>
+            <span class="font-mono-num text-[10px] text-slate-400">Live Web Search</span>
           </div>
           <div class="flex gap-2">
             <input id="ai-search-input" type="text" value="Visa reason code 10.4 card-absent fraud evidence requirements PCI-DSS 4.0" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
-            <button type="button" id="btn-ai-search" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Query</button>
+            <button type="button" id="btn-ai-search" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Search</button>
           </div>
-          <div id="ai-search-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Run a live Search-grounded regulatory or threat query.</div>
+          <div id="ai-search-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Run a live card-network rule or compliance lookup.</div>
         </section>
 
-        <!-- 2. Google Maps Grounding -->
+        <!-- 2. Merchant Location Verification -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-emerald-300">2. MAPS-GROUNDED MERCHANT GEO-VERIFIER</h3>
-            <span class="font-mono-num text-[10px] text-slate-400">gemini-4-hydrogen + googleMaps</span>
+            <h3 class="text-xs font-semibold tracking-wide text-emerald-300">2. MERCHANT ADDRESS &amp; GEO-VERIFIER</h3>
+            <span class="font-mono-num text-[10px] text-slate-400">Maps Verification</span>
           </div>
-          <div class="grid grid-cols-4 gap-2">
-            <input id="ai-maps-query" type="text" value="Verify fintech commercial district near Marina Bay Financial Centre" class="col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="ai-maps-query" type="text" value="Verify fintech commercial district near Marina Bay Financial Centre" class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
             <input id="ai-maps-lat" type="number" step="0.0001" value="1.2797" aria-label="Latitude" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono-num text-slate-100" />
             <input id="ai-maps-lng" type="number" step="0.0001" value="103.8545" aria-label="Longitude" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono-num text-slate-100" />
           </div>
-          <button type="button" id="btn-ai-maps" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-semibold">Verify Terminal Geo</button>
-          <div id="ai-maps-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[110px] max-h-56 overflow-y-auto whitespace-pre-wrap">Verify merchant locations and physical coordinates via Maps grounding.</div>
+          <button type="button" id="btn-ai-maps" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-semibold">Verify Terminal Location</button>
+          <div id="ai-maps-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[110px] max-h-56 overflow-y-auto whitespace-pre-wrap">Verify merchant addresses and terminal GPS coordinates.</div>
         </section>
 
         <!-- 3. Evidence Document Analyzer -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-violet-300">3. EVIDENCE & DISPUTE DOCUMENT PARSER</h3>
+            <h3 class="text-xs font-semibold tracking-wide text-violet-300">3. DISPUTE DOCUMENT PARSER</h3>
             <span class="font-mono-num text-[10px] text-slate-400">PDF / DOCX / XLSX / CSV / TXT</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <input id="ai-doc-file" type="file" accept=".pdf,.txt,.csv,.json,.docx,.xlsx,.pptx" class="text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-violet-400/40 file:bg-violet-500/20 file:text-violet-200 file:text-xs" />
-            <button type="button" id="btn-ai-doc" class="px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Analyze Evidence</button>
+            <input id="ai-doc-file" type="file" accept=".pdf,.txt,.csv,.json,.docx,.xlsx,.pptx" class="text-xs text-slate-300 max-w-full file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-violet-400/40 file:bg-violet-500/20 file:text-violet-200 file:text-xs" />
+            <button type="button" id="btn-ai-doc" class="px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Parse Document</button>
           </div>
-          <div id="ai-doc-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Upload a chargeback invoice, dispute statement, or PDF log to extract compliance facts.</div>
+          <div id="ai-doc-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Upload a chargeback invoice, dispute statement, or PDF log to extract key facts.</div>
         </section>
 
-        <!-- 4. Embeddings Matcher + Live Speech Translation -->
+        <!-- 4. Similarity Matcher + Live Speech Translation -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-amber-300">4. EMBEDDING FRAUD MATCHER & LIVE VOICE BRIDGE</h3>
-            <span class="font-mono-num text-[10px] text-slate-400">gemini-embedding-2 + live-translate</span>
+            <h3 class="text-xs font-semibold tracking-wide text-amber-300">4. PATTERN MATCHER &amp; LIVE TRANSLATOR</h3>
+            <span class="font-mono-num text-[10px] text-slate-400">Vector Match + Voice</span>
           </div>
 
           <div class="flex gap-2">
-            <input id="ai-embed-query" type="text" value="Four accounts cycling $5k through digital asset merchant on shared device fingerprint" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
+            <input id="ai-embed-query" type="text" value="Four accounts cycling $5k through currency exchange merchant on shared device" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
             <button type="button" id="btn-ai-embed" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-semibold">Match</button>
           </div>
-          <div id="ai-embed-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-300 max-h-32 overflow-y-auto">Rank similarity against canonical AegisPay fraud ring typologies.</div>
+          <div id="ai-embed-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-300 max-h-32 overflow-y-auto">Rank similarity against known fraud ring patterns in the case library.</div>
 
           <div class="border-t border-slate-800 pt-2.5 space-y-2">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-semibold text-slate-200">Live Analyst Speech Translator</span>
               <div class="flex items-center gap-2">
                 <select id="live-lang-select" aria-label="Target language" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono-num text-slate-100">
@@ -112,7 +112,7 @@ export class AiLabView {
                 <button type="button" id="btn-live-translate" class="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Start Mic</button>
               </div>
             </div>
-            <div id="live-translate-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono-num text-slate-300 min-h-[54px] max-h-28 overflow-y-auto">Disconnected. Click Start Mic to stream 16kHz PCM for cross-border dispute narration.</div>
+            <div id="live-translate-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono-num text-slate-300 min-h-[54px] max-h-28 overflow-y-auto">Disconnected. Click Start Mic to translate cross-border analyst calls in real time.</div>
           </div>
         </section>
       </div>

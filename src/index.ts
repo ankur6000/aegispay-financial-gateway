@@ -1,16 +1,18 @@
 import './index.css';
 import * as xb from 'xrblocks';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { HashRingNode } from './engine/consistentHash.ts';
 import type {
   ChaosScenario,
   ChargebackDossier,
   GraphEdgeData,
   GraphNodeData,
+  Iso8583WirePair,
   KafkaEventRecord,
+  RaftQuorumState,
   TelemetrySnapshot,
   TimeTravelFrame,
   TransactionEvent,
+  ZkpVerificationResult,
 } from './engine/types.ts';
 import {
   computeCounterfactualBoundary,
@@ -23,7 +25,6 @@ import type {
   TransactionDnaAnalysis,
 } from './engine/deepMlEngine.ts';
 import { scoreTransactionRisk } from './engine/mlScorer.ts';
-import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
 import { acousticAlerts } from './ui/acousticAlerts.ts';
 import { TransactionTopologyGraph, type GraphSelectionEvent } from './ui/graphCanvas.ts';
 import { AiLabView } from './ui/views/aiLabView.ts';
@@ -37,6 +38,13 @@ import { AegisXRScene } from './xr/AegisXRScene.ts';
 import { VaultArena3D, type Arena3DSelection } from './xr/VaultArena3D.ts';
 
 type CanvasVizMode = '2d' | '3d';
+type DeviceViewMode = 'desktop' | 'tablet' | 'ipad' | 'iphone' | 'mobile';
+
+interface OperatorSession {
+  userId: string;
+  fullName: string;
+  role: string;
+}
 
 type ActiveTab =
   | 'topology'
@@ -61,6 +69,8 @@ interface DashboardState {
   history: TelemetrySnapshot[];
   timeTravelFrames?: TimeTravelFrame[];
   transactions: TransactionEvent[];
+  iso8583Frames?: Iso8583WirePair[];
+  raftQuorum?: RaftQuorumState;
   kafkaEvents: KafkaEventRecord[];
   dossiers: ChargebackDossier[];
   rules?: CompiledPolicyRule[];
@@ -94,20 +104,26 @@ function escapeHtml(text: string): string {
 
 const SCENARIO_META: Array<{ id: ChaosScenario; label: string; desc: string }> = [
   { id: 'NORMAL_TRAFFIC', label: 'Normal Global Traffic', desc: 'Baseline 512 TPS multi-region card authorizations' },
-  { id: 'DUPLICATE_RETRY_STORM', label: 'Duplicate Retry Storm', desc: 'Tests Redis SETNX Idempotency-Key deduplication' },
-  { id: 'COLLUSION_FRAUD_RING', label: 'Synthetic Identity Bust-Out Ring', desc: 'Triggers Tarjan SCC wash-trading cycle & acoustic alerts' },
-  { id: 'CARD_TESTING_BURST', label: 'Geo-Impossible Card-Testing Burst', desc: 'Tests Token Bucket throttling & impossible travel ML' },
-  { id: 'ADVERSARIAL_SMURFING', label: 'Adversarial Smurfing (Threshold Evasion)', desc: 'Rapid $790–$950 split structuring caught by Transformer + GraphSAGE' },
-  { id: 'POSTGRES_REPLICA_FAILOVER', label: 'Shard Replica Failover', desc: 'Marks shard-pg-03 unhealthy & rebalances hash ring' },
+  { id: 'DUPLICATE_RETRY_STORM', label: 'Duplicate Retry Storm', desc: 'Tests idempotency-key deduplication under retries' },
+  { id: 'COLLUSION_FRAUD_RING', label: 'Collusion Fraud Ring', desc: 'Triggers circular wash-trading detection & alerts' },
+  { id: 'CARD_TESTING_BURST', label: 'Card-Testing Burst', desc: 'Tests rate-limit throttling & impossible travel checks' },
+  { id: 'ADVERSARIAL_SMURFING', label: 'Threshold-Splitting Smurfing', desc: 'Rapid $790–$950 split structuring caught by sequence model' },
+  { id: 'POSTGRES_REPLICA_FAILOVER', label: 'Shard Replica Failover', desc: 'Marks shard-pg-03 offline & rebalances hash ring' },
 ];
 
 class AegisCommandCenter {
   private rootEl: HTMLElement;
   private activeTab: ActiveTab = 'topology';
   private canvasVizMode: CanvasVizMode = '2d';
+  private deviceMode: DeviceViewMode = 'desktop';
   private inspectorTab: 'forensics' | 'copilot' = 'forensics';
   private inspectorCollapsed = false;
+  private mobileNavOpen = false;
   private chaosDrawerOpen = false;
+  private isoDrawerOpen = false;
+  private isoActiveMti: '0200' | '0210' = '0210';
+  private isoSelectedTxId: string | null = null;
+  private zkpModalTxId: string | null = null;
   private searchOpen = false;
 
   private dashboard: DashboardState | null = null;
@@ -135,6 +151,17 @@ class AegisCommandCenter {
   private xrInitialized = false;
   private xrScene: AegisXRScene | null = null;
 
+  private outerStageEl!: HTMLElement;
+  private authGateEl!: HTMLElement;
+  private workspaceShellEl!: HTMLElement;
+  private signInModalEl!: HTMLElement;
+  private signInFormEl!: HTMLFormElement;
+  private signInUserInputEl!: HTMLInputElement;
+  private signInPassInputEl!: HTMLInputElement;
+  private signInErrorEl!: HTMLElement;
+  private leftNavRailEl!: HTMLElement;
+  private drawerBackdropEl!: HTMLElement;
+
   private stageTopologyEl!: HTMLElement;
   private view2dLayerEl!: HTMLElement;
   private view3dLayerEl!: HTMLElement;
@@ -155,6 +182,10 @@ class AegisCommandCenter {
   private copilotLogEl!: HTMLElement;
   private copilotInputEl!: HTMLInputElement;
   private chaosDrawerEl!: HTMLElement;
+  private isoDrawerEl!: HTMLElement;
+  private isoDrawerBodyEl!: HTMLElement;
+  private zkpModalEl!: HTMLElement;
+  private zkpModalBodyEl!: HTMLElement;
   private searchModalEl!: HTMLElement;
   private searchResultsEl!: HTMLElement;
   private searchInputEl!: HTMLInputElement;
@@ -167,7 +198,8 @@ class AegisCommandCenter {
   private timeTravelSummaryEl!: HTMLElement;
 
   private ws: WebSocket | null = null;
-  private currentUser: User | null = null;
+  private operatorToken: string | null = null;
+  private operatorSession: OperatorSession | null = null;
 
   constructor(rootEl: HTMLElement) {
     this.rootEl = rootEl;
@@ -175,321 +207,533 @@ class AegisCommandCenter {
     this.wireViews();
     this.bindGlobalControls();
     this.bindAuth();
-    void this.initialLoad();
-    this.connectTelemetrySocket();
+    this.syncResponsiveLayout();
   }
 
   private buildShell(): void {
     this.rootEl.innerHTML = `
-      <div class="h-screen w-screen flex flex-col bg-[#05070B] text-slate-100 overflow-hidden select-none">
-        <!-- TOP KPI TICKER BAR -->
-        <header class="h-14 shrink-0 border-b border-cyan-500/20 bg-[#080C14] px-3 flex items-center justify-between gap-2 z-30">
-          <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-            <div class="flex items-center gap-2 shrink-0">
-              <div class="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-cyan-300 font-mono-num font-bold text-xs">Æ</div>
-              <div>
-                <div class="text-xs font-bold tracking-wider text-slate-100 leading-none">AEGISPAY <span class="text-cyan-400">AI</span></div>
-                <div class="text-[9.5px] font-mono-num text-slate-400 tracking-wide">GATEWAY • LEDGER • SCC</div>
-              </div>
-            </div>
-
-            <div class="hidden xl:flex items-center gap-1.5 ml-2 pl-2 border-l border-slate-800 font-mono-num text-[11px] whitespace-nowrap min-w-0">
-              <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                <span class="text-slate-400 text-[10px]">LIVE TPS</span>
-                <span id="kpi-tps" class="ml-1 text-cyan-300 font-semibold">—</span>
-              </div>
-              <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                <span class="text-slate-400 text-[10px]">p99 LAT</span>
-                <span id="kpi-p99" class="ml-1 text-emerald-300 font-semibold">—</span>
-              </div>
-              <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                <span class="text-slate-400 text-[10px]">CACHE HIT</span>
-                <span id="kpi-cache" class="ml-1 text-violet-300 font-semibold">—</span>
-              </div>
-              <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                <span class="text-slate-400 text-[10px]">PREVENTED</span>
-                <span id="kpi-prevented" class="ml-1 text-amber-300 font-semibold">—</span>
-              </div>
-              <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                <span class="text-slate-400 text-[10px]">AGENTS</span>
-                <span id="kpi-agents" class="ml-1 text-cyan-200 font-semibold">4</span>
-              </div>
-              <button type="button" id="kpi-sys-hw" title="Open Official System GPU & CPU Payment Monitor" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/35 whitespace-nowrap transition-colors">
-                <span class="text-slate-400 text-[10px]">CPU/GPU</span>
-                <span id="kpi-hw-val" class="ml-1 text-cyan-300 font-semibold">—</span>
-              </button>
-              <div class="hidden 2xl:block px-2 py-1 rounded-md bg-slate-900/90 border border-cyan-500/30 whitespace-nowrap" title="SHA-256 Ledger Merkle Root Hash">
-                <span class="text-slate-400 text-[10px]">MERKLE</span>
-                <span id="kpi-merkle" class="ml-1 text-emerald-300 font-semibold">—</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="btn-cmd-k" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono-num text-slate-300 flex items-center gap-1 whitespace-nowrap">
-              <span>Search</span>
-              <kbd class="px-1 py-0.5 rounded bg-slate-800 text-[10px] text-cyan-300">⌘K</kbd>
-            </button>
-            <button type="button" id="btn-toggle-chaos" class="px-2.5 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/40 text-[11px] font-semibold text-violet-200 whitespace-nowrap">
-              Chaos Lab
-            </button>
-            <button type="button" id="btn-mute-audio" aria-label="Toggle alert sound" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono-num text-slate-300 whitespace-nowrap">
-              Audio: Muted
-            </button>
-            <button type="button" id="btn-toggle-inspector" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300 whitespace-nowrap">
-              Inspector
-            </button>
-            <button type="button" id="btn-google-auth" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-[11px] font-semibold text-cyan-200 whitespace-nowrap">
-              Sign In
-            </button>
-          </div>
-        </header>
-
-        <!-- MAIN WORKSPACE -->
-        <div class="flex-1 min-h-0 flex overflow-hidden relative">
-          <!-- LEFT NAVIGATION RAIL -->
-          <nav aria-label="Command Center Navigation" class="w-48 lg:w-52 shrink-0 border-r border-cyan-500/15 bg-[#070A11] p-2.5 flex flex-col justify-between overflow-y-auto">
-            <div class="space-y-1">
-              ${this.navButton('topology', 'Topology Graph', 'Cyber-Financial SCC')}
-              ${this.navButton('deepml', 'Deep ML & MLOps', 'GraphSAGE, Bandit & PSI')}
-              ${this.navButton('biometrics', 'Biometrics & Bot Lab', 'Human vs Headless Bot')}
-              ${this.navButton('rulestudio', 'Rule Studio', 'Neuro-Symbolic 5k')}
-              ${this.navButton('telemetry', 'Telemetry & Systems', 'ECharts, Hash & Kafka')}
-              ${this.navButton('ledger', 'ACID Ledger', 'Merkle & 50x Storm')}
-              ${this.navButton('warroom', 'Agentic War Room', 'Multimodal & HITL')}
-              ${this.navButton('spatialxr', '3D Spatial XR', 'XR Blocks Vault Arena')}
-              ${this.navButton('ailab', 'Gemini AI Lab', 'Grounding & Voice')}
-            </div>
-
-            <div class="aegis-panel rounded-lg p-2.5 text-[11px] font-mono-num space-y-1">
-              <div class="flex items-center justify-between">
-                <span class="text-slate-400">SCENARIO</span>
-                <span id="rail-scenario" class="text-cyan-300 truncate max-w-[100px]">NORMAL</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-slate-400">LEDGER</span>
-                <span id="rail-ledger" class="text-emerald-400">BALANCED</span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="text-slate-400">SCC RINGS</span>
-                <span id="rail-scc" class="text-rose-400">1</span>
-              </div>
-            </div>
-          </nav>
-
-          <!-- CENTRAL STAGE -->
-          <main class="flex-1 min-w-0 min-h-0 relative bg-[#05070B]">
-            <!-- Stage 1: Unified Dual-View Visualizer (2D Forensic Graph + 3D Cyber-Grid Vault Arena) -->
-            <div id="stage-topology" class="h-full w-full relative bg-[#05070B]">
-              <!-- Layer 1: 2D Forensic Entity Graph -->
-              <div id="view-2d-layer" class="h-full w-full relative">
-                <div id="sigma-graph-container" class="h-full w-full"></div>
-              </div>
-
-              <!-- Layer 2: 3D Infrastructure & Vault Arena (Persistent WebGL Canvas — Zero Context Loss) -->
-              <div id="view-3d-layer" class="h-full w-full relative hidden">
-                <canvas id="vault-3d-canvas" data-testid="vault-3d-canvas" class="h-full w-full block"></canvas>
-
-                <!-- Crisp High-Resolution HTML Spatial Telemetry HUD (No backdrop-filter over WebGL) -->
-                <div class="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2">
-                  <div id="hud-3d-telemetry" class="pointer-events-auto rounded-xl px-3 py-2 font-mono-num text-[11px] flex flex-wrap items-center gap-3" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
-                    <div>
-                      <div class="text-[9px] text-slate-400">LIVE TPS</div>
-                      <div id="hud3d-tps" class="text-cyan-300 font-bold text-xs">—</div>
-                    </div>
-                    <div class="h-6 w-px bg-slate-700/70"></div>
-                    <div>
-                      <div class="text-[9px] text-slate-400">p99 LAT</div>
-                      <div id="hud3d-p99" class="text-emerald-300 font-bold text-xs">—</div>
-                    </div>
-                    <div class="h-6 w-px bg-slate-700/70"></div>
-                    <div>
-                      <div class="text-[9px] text-slate-400">SHARDS</div>
-                      <div id="hud3d-shards" class="text-cyan-200 font-bold text-xs">6 / 6</div>
-                    </div>
-                    <div class="h-6 w-px bg-slate-700/70"></div>
-                    <div>
-                      <div class="text-[9px] text-slate-400">SCC RINGS</div>
-                      <div id="hud3d-scc" class="text-rose-400 font-bold text-xs">1</div>
-                    </div>
-                    <div class="h-6 w-px bg-slate-700/70"></div>
-                    <div class="flex items-center gap-1">
-                      <button type="button" data-inspect-3d="VAULT" class="hud3d-pick-btn px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[10px]">Vault</button>
-                      <button type="button" data-inspect-3d="0" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S0</button>
-                      <button type="button" data-inspect-3d="1" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S1</button>
-                      <button type="button" data-inspect-3d="2" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S2</button>
-                      <button type="button" data-inspect-3d="3" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S3</button>
-                      <button type="button" data-inspect-3d="4" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S4</button>
-                      <button type="button" data-inspect-3d="5" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S5</button>
-                    </div>
-                  </div>
-
-                  <div class="rounded-lg px-2.5 py-1.5 font-mono-num text-[10px] text-slate-300 whitespace-nowrap" style="background: rgba(13, 18, 28, 0.85); border: 1px solid rgba(255, 255, 255, 0.14);">
-                    Drag: Orbit • Scroll: Zoom • Click Shard/Vault
-                  </div>
+      <div id="device-stage-outer" data-device-mode="desktop" data-layout-compact="desktop">
+        <div id="app-viewport-frame" class="text-slate-100 select-none">
+          <!-- ===============================================================
+               PRE-LOGIN ACCESS GATE (Dashboards remain locked until Sign In)
+               =============================================================== -->
+          <div id="auth-gate-screen" class="h-full w-full flex flex-col bg-[#05070B] overflow-y-auto">
+            <header class="h-14 shrink-0 border-b border-cyan-500/20 bg-[#080C14] px-4 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-cyan-300 font-mono-num font-bold text-xs shrink-0">AP</div>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold tracking-wider text-slate-100 leading-none truncate">AEGIS<span class="text-cyan-400">PAY</span></div>
+                  <div class="text-[10px] font-mono-num text-slate-400 tracking-wide truncate">PAYMENTS • LEDGER • RISK</div>
                 </div>
               </div>
-
-              <!-- Unified Top Overlay Bar (inside 68px safe-zone) -->
-              <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-20">
-                <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
-                  <!-- Sleek Segmented Pill Toggle -->
-                  <div id="canvas-mode-switcher" role="tablist" aria-label="Visualization Mode" class="rounded-xl p-1 flex items-center gap-1" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
-                    <button type="button" id="btn-mode-2d" role="tab" aria-selected="true" class="px-2.5 py-1 rounded-lg bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[11px] font-semibold whitespace-nowrap transition-colors">
-                      2D Forensic Entity Graph
-                    </button>
-                    <button type="button" id="btn-mode-3d" role="tab" aria-selected="false" class="px-2.5 py-1 rounded-lg bg-transparent border border-transparent hover:bg-slate-800/80 text-slate-300 text-[11px] font-semibold whitespace-nowrap transition-colors">
-                      3D Infrastructure &amp; Vault Arena
-                    </button>
-                  </div>
-
-                  <!-- 2D Filter Controls -->
-                  <div id="toolbar-2d-controls" class="rounded-xl px-2 py-1 flex items-center gap-1.5" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
-                    <button type="button" id="btn-graph-all" class="px-2 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-medium whitespace-nowrap">All Entities</button>
-                    <button type="button" id="btn-graph-rings" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">SCC Rings Only</button>
-                    <button type="button" id="btn-graph-reset" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Reset View</button>
-                    <span id="graph-summary-pill" class="font-mono-num text-[10.5px] text-slate-400 ml-1 whitespace-nowrap">110N • 1 SCC</span>
-                  </div>
-                </div>
-
-                <!-- Right Side Context Controls (2D Entity Legend vs 3D Arena Actions) -->
-                <div class="pointer-events-auto flex items-center gap-2">
-                  <div id="legend-2d-bar" class="rounded-xl px-2.5 py-1.5 flex items-center gap-2.5 text-[10.5px] font-mono-num whitespace-nowrap" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
-                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00F0FF] inline-block"></span>Cardholder</span>
-                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#10B981] inline-block"></span>Merchant</span>
-                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#8B5CF6] inline-block"></span>Device</span>
-                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B] inline-block"></span>IP Subnet</span>
-                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>SCC Ring</span>
-                  </div>
-
-                  <div id="toolbar-3d-controls" class="hidden flex items-center gap-1.5">
-                    <button type="button" id="btn-xr-ring" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-[11px] font-semibold whitespace-nowrap">
-                      Simulate SCC Ring
-                    </button>
-                    <button type="button" id="btn-3d-reset-cam" class="px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">
-                      Reset Camera
-                    </button>
-                    <button type="button" id="btn-xr-sim" class="px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/45 text-cyan-300 text-[11px] font-medium whitespace-nowrap">
-                      Launch XR Simulator
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Stage 1a: Deep ML & MLOps Engine -->
-            <div id="stage-deepml" class="h-full w-full hidden"></div>
-            <!-- Stage 1b: Behavioral Biometrics & Bot Lab -->
-            <div id="stage-biometrics" class="h-full w-full hidden"></div>
-            <!-- Stage 1c: Neuro-Symbolic Rule Studio -->
-            <div id="stage-rulestudio" class="h-full w-full hidden"></div>
-            <!-- Stage 2: Telemetry -->
-            <div id="stage-telemetry" class="h-full w-full hidden"></div>
-            <!-- Stage 3: Ledger -->
-            <div id="stage-ledger" class="h-full w-full hidden"></div>
-            <!-- Stage 4: War Room -->
-            <div id="stage-warroom" class="h-full w-full hidden"></div>
-            <!-- Stage 5: Optional WebXR Simulator Overlay (Launched only on explicit user click) -->
-            <div id="stage-spatialxr" class="h-full w-full relative hidden">
-              <canvas id="xb-canvas" class="h-full w-full block"></canvas>
-              <div class="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none z-20">
-                <div class="rounded-xl px-3.5 py-2 pointer-events-auto" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
-                  <div class="text-xs font-semibold text-cyan-300">WEBXR HEADSET SIMULATOR (XR BLOCKS)</div>
-                  <div class="text-[11px] text-slate-400">Experimental WebXR Passthrough / Simulator Mode</div>
-                </div>
-                <button type="button" id="btn-close-xr-sim" class="pointer-events-auto px-3 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/60 text-cyan-200 text-xs font-semibold">
-                  Return to 3D Cyber-Grid Arena
+              <div class="flex items-center gap-2 shrink-0">
+                <select id="gate-device-select" aria-label="Preview Device View" class="bg-slate-900 border border-slate-700 hover:border-cyan-400/50 rounded-lg px-2 py-1.5 text-[11px] font-mono-num text-slate-200 focus:outline-none">
+                  <option value="desktop">Desktop</option>
+                  <option value="tablet">Tablet</option>
+                  <option value="ipad">iPad</option>
+                  <option value="iphone">iPhone</option>
+                  <option value="mobile">Mobile</option>
+                </select>
+                <button type="button" id="btn-gate-signin-top" class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold tracking-wide transition-colors whitespace-nowrap">
+                  Sign In
                 </button>
               </div>
-            </div>
-            <!-- Stage 6: AI Lab -->
-            <div id="stage-ailab" class="h-full w-full hidden"></div>
+            </header>
 
-            <!-- CHAOS SIMULATOR DRAWER -->
-            <aside id="chaos-drawer" class="hidden absolute top-3 right-3 w-80 aegis-panel-violet rounded-xl p-3.5 z-40 shadow-2xl space-y-2">
-              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-                <h3 class="text-xs font-semibold tracking-wide text-violet-300">CHAOS & LOAD SIMULATOR</h3>
-                <button type="button" id="btn-close-chaos" class="text-xs text-slate-400 hover:text-slate-200">Close</button>
+            <main class="flex-1 flex items-center justify-center p-4 sm:p-8">
+              <div class="w-full max-w-4xl space-y-6">
+                <div class="aegis-panel rounded-2xl p-6 sm:p-8 space-y-5 relative overflow-hidden">
+                  <div class="space-y-2.5 max-w-2xl">
+                    <div class="font-mono-num text-[11px] text-cyan-300 tracking-widest uppercase">
+                      Financial Operations &amp; Risk Control Center
+                    </div>
+                    <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
+                      AegisPay Payment Gateway &amp; Fraud Detection Suite
+                    </h1>
+                    <p class="text-sm text-slate-300 leading-relaxed">
+                      Real-time payment routing, double-entry accounting ledger, interactive 2D/3D network topology, behavioral bot detection, and live policy rule backtesting—built for Desktop, Tablet, iPad, iPhone, and Mobile browsers.
+                    </p>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-3 pt-1">
+                    <button type="button" id="btn-gate-signin-hero" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-bold tracking-wide shadow-lg shadow-cyan-500/20 transition-colors">
+                      Sign In to Open Dashboards
+                    </button>
+                    <div class="px-3.5 py-2 rounded-xl bg-slate-950/90 border border-slate-800 font-mono-num text-xs text-slate-300">
+                      Reviewer Demo Access — User ID: <span class="text-cyan-300 font-bold">001</span> · Password: <span class="text-cyan-300 font-bold">001</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
+                    <div class="font-mono-num text-[10px] text-cyan-300 font-semibold">01 · PAYMENT NETWORK</div>
+                    <div class="text-sm font-semibold text-slate-100">2D Graph &amp; 3D Shards</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Inspect live cardholders, merchants, fraud rings, and 6 database shards in 2D and 3D.</p>
+                  </div>
+                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
+                    <div class="font-mono-num text-[10px] text-emerald-300 font-semibold">02 · ACCOUNTING LEDGER</div>
+                    <div class="text-sm font-semibold text-slate-100">Double-Entry &amp; Retry Proof</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Verify balanced debits/credits, SHA-256 hash proofs, and 50x duplicate retry protection.</p>
+                  </div>
+                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
+                    <div class="font-mono-num text-[10px] text-violet-300 font-semibold">03 · RISK &amp; MODEL MONITOR</div>
+                    <div class="text-sm font-semibold text-slate-100">Sequence &amp; Cluster Scoring</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Explore 8-event sequence attention, cluster embeddings, risk slider, and model drift.</p>
+                  </div>
+                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
+                    <div class="font-mono-num text-[10px] text-amber-300 font-semibold">04 · POLICY &amp; DISPUTES</div>
+                    <div class="text-sm font-semibold text-slate-100">Rules, Bots &amp; Receipts</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Backtest rules across 5,000 events, detect scripted bots, and verify chargeback receipts.</p>
+                  </div>
+                </div>
               </div>
-              <div class="space-y-1.5" id="chaos-scenario-list">
-                ${SCENARIO_META.map(
-                  (s) => `
-                  <button type="button" data-chaos="${s.id}" class="chaos-btn w-full text-left p-2 rounded-lg bg-slate-950/85 hover:bg-slate-900 border border-slate-800 hover:border-violet-400/50 transition-colors">
-                    <div class="text-xs font-semibold text-slate-100">${escapeHtml(s.label)}</div>
-                    <div class="text-[11px] text-slate-400">${escapeHtml(s.desc)}</div>
+            </main>
+          </div>
+
+          <!-- ===============================================================
+               AUTHENTICATED DASHBOARD WORKSPACE (Unlocked Post Sign-In)
+               =============================================================== -->
+          <div id="workspace-shell" class="hidden h-full w-full flex flex-col bg-[#05070B] overflow-hidden">
+            <!-- TOP KPI TICKER BAR -->
+            <header class="h-14 shrink-0 border-b border-cyan-500/20 bg-[#080C14] px-2.5 sm:px-3 flex items-center justify-between gap-2 z-30">
+              <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <button type="button" id="btn-mobile-menu" aria-label="Open navigation menu" class="hidden items-center justify-center px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-mono-num font-bold shrink-0">
+                  ☰
+                </button>
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-cyan-300 font-mono-num font-bold text-xs">AP</div>
+                  <div id="brand-title-wrap">
+                    <div class="text-xs font-bold tracking-wider text-slate-100 leading-none">AEGIS<span class="text-cyan-400">PAY</span></div>
+                    <div id="brand-subtitle" class="text-[9.5px] font-mono-num text-slate-400 tracking-wide">PAYMENTS • LEDGER • RISK</div>
+                  </div>
+                </div>
+
+                <div id="desktop-kpi-bar" class="hidden xl:flex items-center gap-1.5 ml-2 pl-2 border-l border-slate-800 font-mono-num text-[11px] whitespace-nowrap min-w-0">
+                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
+                    <span class="text-slate-400 text-[10px]">LIVE TPS</span>
+                    <span id="kpi-tps" class="ml-1 text-cyan-300 font-semibold">—</span>
+                  </div>
+                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
+                    <span class="text-slate-400 text-[10px]">p99 LAT</span>
+                    <span id="kpi-p99" class="ml-1 text-emerald-300 font-semibold">—</span>
+                  </div>
+                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
+                    <span class="text-slate-400 text-[10px]">CACHE HIT</span>
+                    <span id="kpi-cache" class="ml-1 text-violet-300 font-semibold">—</span>
+                  </div>
+                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
+                    <span class="text-slate-400 text-[10px]">PREVENTED</span>
+                    <span id="kpi-prevented" class="ml-1 text-amber-300 font-semibold">—</span>
+                  </div>
+                  <button type="button" id="kpi-sys-hw" title="Open System CPU &amp; GPU Telemetry Monitor" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/35 whitespace-nowrap transition-colors">
+                    <span class="text-slate-400 text-[10px]">CPU/GPU</span>
+                    <span id="kpi-hw-val" class="ml-1 text-cyan-300 font-semibold">—</span>
                   </button>
-                `,
-                ).join('')}
-              </div>
-            </aside>
-          </main>
-
-          <!-- RIGHT INSPECTOR & GEMINI WAR-ROOM CO-PILOT DRAWER -->
-          <aside id="inspector-drawer" class="w-80 lg:w-96 shrink-0 border-l border-cyan-500/15 bg-[#070A11] flex flex-col overflow-hidden">
-            <div class="px-2.5 py-2 border-b border-slate-800 flex items-center gap-1.5">
-              <button type="button" id="btn-tab-forensics" class="flex-1 px-2 py-1.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-semibold whitespace-nowrap">
-                Forensics & What-If
-              </button>
-              <button type="button" id="btn-tab-copilot" class="flex-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold whitespace-nowrap">
-                Gemini Co-Pilot
-              </button>
-            </div>
-            <div id="inspector-content" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs"></div>
-            <div id="copilot-panel" class="hidden flex-1 flex flex-col overflow-hidden p-3 space-y-2.5 text-xs">
-              <div class="text-[11px] text-slate-400">
-                Agentic War-Room Co-Pilot with 5 wired tools: <span class="font-mono-num text-cyan-300">isolateGraphNode</span>, <span class="font-mono-num text-cyan-300">runCycleDetection</span>, <span class="font-mono-num text-cyan-300">simulateAttackScenario</span>, <span class="font-mono-num text-cyan-300">compileAndBacktestRule</span>, <span class="font-mono-num text-cyan-300">executeEscrowHold</span>.
-              </div>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-copilot-cmd="Isolate node CH-0001 on the graph" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-200">Isolate CH-0001</button>
-                <button type="button" data-copilot-cmd="Run Tarjan SCC cycle detection and filter rings only" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-rose-200">Run SCC Detection</button>
-                <button type="button" data-copilot-cmd="Simulate synthetic identity bust-out collusion ring attack" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-violet-200">Simulate Bust-Out Ring</button>
-                <button type="button" data-copilot-cmd="Compile and backtest rule: Escrow hold >= $2,000 on high-risk crypto MCC" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200">Compile Crypto Rule</button>
-                <button type="button" data-copilot-cmd="Execute escrow hold of $2400 on CH-0002 at M-VORTEX-FX" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-200">Hold $2,400 CH-0002</button>
-              </div>
-              <div id="copilot-log" class="flex-1 overflow-y-auto space-y-2 bg-slate-950/85 border border-slate-800 rounded-lg p-2.5 font-mono-num text-[11px]">
-                <div class="text-slate-400">Co-Pilot armed. Issue a natural-language command or click a quick tool chip above.</div>
-              </div>
-              <div class="space-y-1.5 pt-1">
-                <div class="flex gap-1.5">
-                  <input id="copilot-input" type="text" placeholder="Command the graph, rules, or ledger..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400/70" />
-                  <button type="button" id="btn-copilot-voice" title="Voice command (Web Speech API)" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs">Mic</button>
-                </div>
-                <div class="flex gap-1.5">
-                  <button type="button" id="btn-copilot-gemini" class="flex-1 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Ask Gemini</button>
-                  <button type="button" id="btn-copilot-local" class="flex-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Run Local Tool</button>
+                  <div class="hidden 2xl:block px-2 py-1 rounded-md bg-slate-900/90 border border-cyan-500/30 whitespace-nowrap" title="SHA-256 Ledger Audit Hash">
+                    <span class="text-slate-400 text-[10px]">HASH</span>
+                    <span id="kpi-merkle" class="ml-1 text-emerald-300 font-semibold">—</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          </aside>
-        </div>
 
-        <!-- BOTTOM TIME-TRAVEL SCRUB BAR -->
-        <footer class="h-11 shrink-0 border-t border-cyan-500/20 bg-[#080C14] px-3 flex items-center gap-3 z-30 font-mono-num text-[11px]">
-          <button type="button" id="btn-tt-play" class="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 text-[11px] font-semibold shrink-0">
-            Pause Live
-          </button>
-          <span id="tt-mode-badge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold shrink-0">LIVE</span>
-          <div class="flex items-center gap-2 w-48 lg:w-64 shrink-0">
-            <span class="text-[10px] text-slate-500">TIME-TRAVEL</span>
-            <input id="tt-slider" type="range" min="0" max="0" value="0" aria-label="Time-travel historical telemetry scrubber" class="flex-1 accent-cyan-400 cursor-pointer" />
-          </div>
-          <div id="tt-summary" class="flex-1 truncate text-slate-300">
-            Streaming live Kafka telemetry & SHA-256 Merkle ledger snapshots...
-          </div>
-        </footer>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <select id="device-mode-select" aria-label="Switch Device View" title="Switch layout between Desktop, Tablet, iPad, iPhone, and Mobile" class="bg-slate-900 border border-slate-700 hover:border-cyan-400/50 rounded-lg px-1.5 sm:px-2 py-1.5 text-[11px] font-mono-num text-cyan-200 focus:outline-none">
+                  <option value="desktop">Desktop</option>
+                  <option value="tablet">Tablet</option>
+                  <option value="ipad">iPad</option>
+                  <option value="iphone">iPhone</option>
+                  <option value="mobile">Mobile</option>
+                </select>
+                <button type="button" id="btn-cmd-k" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono-num text-slate-300 flex items-center gap-1 whitespace-nowrap">
+                  <span>Search</span>
+                  <kbd id="btn-cmd-k-kbd" class="px-1 py-0.5 rounded bg-slate-800 text-[10px] text-cyan-300">⌘K</kbd>
+                </button>
+                <button type="button" id="btn-toggle-chaos" class="px-2 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/40 text-[11px] font-semibold text-violet-200 whitespace-nowrap">
+                  Stress Tests
+                </button>
+                <button type="button" id="btn-mute-audio" aria-label="Toggle alert sound" class="hidden sm:inline-flex px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono-num text-slate-300 whitespace-nowrap">
+                  Audio: Muted
+                </button>
+                <button type="button" id="btn-toggle-inspector" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300 whitespace-nowrap">
+                  Inspector
+                </button>
+                <button type="button" id="btn-google-auth" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-[11px] font-semibold text-cyan-200 whitespace-nowrap">
+                  Sign Out
+                </button>
+              </div>
+            </header>
 
-        <!-- CMD+K SEARCH MODAL -->
-        <div id="cmdk-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-start justify-center pt-20 px-4">
-          <div class="w-full max-w-xl aegis-panel rounded-xl overflow-hidden shadow-2xl">
-            <div class="p-3 border-b border-slate-800 flex items-center gap-2">
-              <input id="cmdk-input" type="text" placeholder="Search Snowflake ID, Cardholder (CH-0001), Merchant, Device, or IP..." class="flex-1 bg-transparent text-sm font-mono-num text-slate-100 focus:outline-none" />
-              <button type="button" id="btn-close-cmdk" class="px-2 py-1 rounded bg-slate-900 text-xs text-slate-400 hover:text-slate-200">ESC</button>
+            <!-- COMPACT HORIZONTAL KPI STRIP (Visible on Tablet, iPad, iPhone, Mobile) -->
+            <div id="compact-kpi-strip" class="hidden shrink-0 border-b border-slate-800/90 bg-[#070A12] px-2.5 py-1.5 items-center gap-1.5 overflow-x-auto no-scrollbar font-mono-num text-[10.5px] whitespace-nowrap">
+              <button type="button" id="btn-mobile-quick-search" class="hidden px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">Search</button>
+              <button type="button" id="btn-mobile-quick-chaos" class="hidden px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-violet-200 font-semibold">Stress</button>
+              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">TPS <strong id="mkpi-tps" class="text-cyan-300">—</strong></span>
+              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">p99 <strong id="mkpi-p99" class="text-emerald-300">—</strong></span>
+              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">Saved <strong id="mkpi-prevented" class="text-amber-300">—</strong></span>
+              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">CPU/GPU <strong id="mkpi-hw" class="text-cyan-300">—</strong></span>
+              <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">Rings <strong id="mkpi-scc" class="text-rose-400">—</strong></span>
             </div>
-            <div id="cmdk-results" class="max-h-80 overflow-y-auto divide-y divide-slate-800/70"></div>
+
+            <!-- MAIN WORKSPACE -->
+            <div class="flex-1 min-h-0 flex overflow-hidden relative">
+              <!-- MOBILE/TABLET DRAWER BACKDROP -->
+              <div id="drawer-backdrop" class="hidden absolute inset-0 bg-black/65 z-40"></div>
+
+              <!-- LEFT NAVIGATION RAIL -->
+              <nav id="left-nav-rail" aria-label="Workspace Navigation" class="w-48 lg:w-52 shrink-0 border-r border-cyan-500/15 bg-[#070A11] p-2.5 flex flex-col justify-between overflow-y-auto">
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between px-2 pb-1.5 mb-1 border-b border-slate-800/80 xl:hidden">
+                    <span class="font-mono-num text-[10px] text-slate-400">NAVIGATION</span>
+                    <button type="button" id="btn-close-mobile-menu" class="text-xs text-slate-400 hover:text-white px-1">✕</button>
+                  </div>
+                  ${this.navButton('topology', 'Payment Network', '2D Graph & 3D Shards')}
+                  ${this.navButton('deepml', 'Risk & Model Monitor', 'Clusters, Policy & Drift')}
+                  ${this.navButton('biometrics', 'Bot & Session Check', 'Human vs. Script Test')}
+                  ${this.navButton('rulestudio', 'Rule Builder', 'Policy Rules & 5k Test')}
+                  ${this.navButton('telemetry', 'System Telemetry', 'Latency, Shards & HW')}
+                  ${this.navButton('ledger', 'Accounting Ledger', 'Double-Entry & Retries')}
+                  ${this.navButton('warroom', 'Dispute Desk', 'Receipts & Case Review')}
+                  ${this.navButton('spatialxr', '3D Shard Map', 'Interactive 3D Vault View')}
+                  ${this.navButton('ailab', 'Research & Tools', 'Search, Maps & Docs')}
+                </div>
+
+                <div class="aegis-panel rounded-lg p-2.5 text-[11px] font-mono-num space-y-1 mt-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-slate-400">ANALYST</span>
+                    <span id="rail-operator" class="text-cyan-200 truncate max-w-[105px]">Rohan (001)</span>
+                  </div>
+                  <div class="flex items-center justify-between">
+                    <span class="text-slate-400">SCENARIO</span>
+                    <span id="rail-scenario" class="text-cyan-300 truncate max-w-[100px]">NORMAL</span>
+                  </div>
+                  <div class="flex items-center justify-between">
+                    <span class="text-slate-400">LEDGER</span>
+                    <span id="rail-ledger" class="text-emerald-400">BALANCED</span>
+                  </div>
+                  <div class="flex items-center justify-between">
+                    <span class="text-slate-400">FRAUD RINGS</span>
+                    <span id="rail-scc" class="text-rose-400">1</span>
+                  </div>
+                </div>
+              </nav>
+
+              <!-- CENTRAL STAGE -->
+              <main class="flex-1 min-w-0 min-h-0 relative bg-[#05070B]">
+                <!-- Stage 1: Unified Dual-View Visualizer (2D Network Graph + 3D Shard Vault) -->
+                <div id="stage-topology" class="h-full w-full relative bg-[#05070B]">
+                  <!-- Layer 1: 2D Forensic Entity Graph -->
+                  <div id="view-2d-layer" class="h-full w-full relative">
+                    <div id="sigma-graph-container" class="h-full w-full"></div>
+                  </div>
+
+                  <!-- Layer 2: 3D Infrastructure & Vault Arena -->
+                  <div id="view-3d-layer" class="h-full w-full relative hidden">
+                    <canvas id="vault-3d-canvas" data-testid="vault-3d-canvas" class="h-full w-full block"></canvas>
+
+                    <div id="hud-3d-partition-banner" class="hidden pointer-events-none absolute bottom-[68px] left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-lg font-mono-num text-[11px] font-bold text-rose-100 whitespace-nowrap" style="background: rgba(127, 29, 29, 0.92); border: 1px solid rgba(248, 113, 113, 0.78);">
+                      SPLIT-BRAIN PARTITION: 4/6 RAFT QUORUM ACTIVE · S4/S5 MINORITY WRITES HALTED
+                    </div>
+
+                    <div class="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2">
+                      <div id="hud-3d-telemetry" class="pointer-events-auto rounded-xl px-3 py-2 font-mono-num text-[11px] flex flex-wrap items-center gap-2 sm:gap-3" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
+                        <div>
+                          <div class="text-[9px] text-slate-400">LIVE TPS</div>
+                          <div id="hud3d-tps" class="text-cyan-300 font-bold text-xs">—</div>
+                        </div>
+                        <div class="h-6 w-px bg-slate-700/70"></div>
+                        <div>
+                          <div class="text-[9px] text-slate-400">p99 LAT</div>
+                          <div id="hud3d-p99" class="text-emerald-300 font-bold text-xs">—</div>
+                        </div>
+                        <div class="h-6 w-px bg-slate-700/70"></div>
+                        <div>
+                          <div class="text-[9px] text-slate-400">SHARDS</div>
+                          <div id="hud3d-shards" class="text-cyan-200 font-bold text-xs">6 / 6</div>
+                        </div>
+                        <div class="h-6 w-px bg-slate-700/70"></div>
+                        <div>
+                          <div class="text-[9px] text-slate-400">RINGS</div>
+                          <div id="hud3d-scc" class="text-rose-400 font-bold text-xs">1</div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1">
+                          <button type="button" data-inspect-3d="VAULT" class="hud3d-pick-btn px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[10px]">Vault</button>
+                          <button type="button" data-inspect-3d="0" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S0</button>
+                          <button type="button" data-inspect-3d="1" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S1</button>
+                          <button type="button" data-inspect-3d="2" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S2</button>
+                          <button type="button" data-inspect-3d="3" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S3</button>
+                          <button type="button" data-inspect-3d="4" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S4</button>
+                          <button type="button" data-inspect-3d="5" class="hud3d-pick-btn px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">S5</button>
+                        </div>
+                      </div>
+
+                      <div class="hidden sm:block rounded-lg px-2.5 py-1.5 font-mono-num text-[10px] text-slate-300 whitespace-nowrap" style="background: rgba(13, 18, 28, 0.85); border: 1px solid rgba(255, 255, 255, 0.14);">
+                        Drag: Orbit • Scroll: Zoom • Click Shard/Vault
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Unified Top Overlay Bar -->
+                  <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-20">
+                    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+                      <div id="canvas-mode-switcher" role="tablist" aria-label="Visualization Mode" class="rounded-xl p-1 flex items-center gap-1" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
+                        <button type="button" id="btn-mode-2d" role="tab" aria-selected="true" class="px-2.5 py-1 rounded-lg bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[11px] font-semibold whitespace-nowrap transition-colors">
+                          2D Payment Graph
+                        </button>
+                        <button type="button" id="btn-mode-3d" role="tab" aria-selected="false" class="px-2.5 py-1 rounded-lg bg-transparent border border-transparent hover:bg-slate-800/80 text-slate-300 text-[11px] font-semibold whitespace-nowrap transition-colors">
+                          3D Shard Vault
+                        </button>
+                      </div>
+
+                      <div id="toolbar-2d-controls" class="rounded-xl px-2 py-1 flex items-center gap-1.5" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
+                        <button type="button" id="btn-graph-all" class="px-2 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-medium whitespace-nowrap">All Entities</button>
+                        <button type="button" id="btn-graph-rings" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Fraud Rings</button>
+                        <button type="button" id="btn-graph-reset" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Reset</button>
+                        <span id="graph-summary-pill" class="font-mono-num text-[10.5px] text-slate-400 ml-1 whitespace-nowrap">110N • 1 Ring</span>
+                      </div>
+                    </div>
+
+                    <div class="pointer-events-auto flex items-center gap-2">
+                      <div id="legend-2d-bar" class="hidden md:flex rounded-xl px-2.5 py-1.5 items-center gap-2.5 text-[10.5px] font-mono-num whitespace-nowrap" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00F0FF] inline-block"></span>Cardholder</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#10B981] inline-block"></span>Merchant</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#8B5CF6] inline-block"></span>Device</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B] inline-block"></span>IP Subnet</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>Fraud Ring</span>
+                      </div>
+
+                      <div id="toolbar-3d-controls" class="hidden flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="btn-3d-partition" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-rose-950/80 border border-rose-400/50 text-rose-200 text-[10.5px] font-semibold whitespace-nowrap">
+                          Simulate Network Partition
+                        </button>
+                        <button type="button" id="btn-xr-ring" class="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-[10.5px] font-semibold whitespace-nowrap">
+                          Simulate Fraud Ring
+                        </button>
+                        <button type="button" id="btn-3d-reset-cam" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-slate-700 text-slate-300 text-[10.5px] font-medium whitespace-nowrap">
+                          Reset Camera
+                        </button>
+                        <button type="button" id="btn-xr-sim" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/45 text-cyan-300 text-[10.5px] font-medium whitespace-nowrap">
+                          WebXR View
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Sub-Stages -->
+                <div id="stage-deepml" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-biometrics" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-rulestudio" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-telemetry" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-ledger" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-warroom" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-spatialxr" class="stage-view-panel h-full w-full relative hidden">
+                  <canvas id="xb-canvas" class="h-full w-full block"></canvas>
+                  <div class="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none z-20">
+                    <div class="rounded-xl px-3.5 py-2 pointer-events-auto" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
+                      <div class="text-xs font-semibold text-cyan-300">WEBXR HEADSET PREVIEW</div>
+                      <div class="text-[11px] text-slate-400">Interactive WebXR Passthrough Simulator</div>
+                    </div>
+                    <button type="button" id="btn-close-xr-sim" class="pointer-events-auto px-3 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/60 text-cyan-200 text-xs font-semibold">
+                      Return to 3D Vault
+                    </button>
+                  </div>
+                </div>
+                <div id="stage-ailab" class="stage-view-panel h-full w-full hidden"></div>
+
+                <!-- STRESS TEST DRAWER -->
+                <aside id="chaos-drawer" class="hidden absolute top-3 right-3 w-80 aegis-panel-violet rounded-xl p-3.5 z-40 shadow-2xl space-y-2.5 max-h-[85%] overflow-y-auto">
+                  <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                    <h3 class="text-xs font-semibold tracking-wide text-violet-300">STRESS &amp; CHAOS LAB</h3>
+                    <button type="button" id="btn-close-chaos" class="text-xs text-slate-400 hover:text-slate-200">Close</button>
+                  </div>
+                  <div class="space-y-1.5" id="chaos-scenario-list">
+                    ${SCENARIO_META.map(
+                      (s) => `
+                      <button type="button" data-chaos="${s.id}" class="chaos-btn w-full text-left p-2 rounded-lg bg-slate-950/85 hover:bg-slate-900 border border-slate-800 hover:border-violet-400/50 transition-colors">
+                        <div class="text-xs font-semibold text-slate-100">${escapeHtml(s.label)}</div>
+                        <div class="text-[11px] text-slate-400">${escapeHtml(s.desc)}</div>
+                      </button>
+                    `,
+                    ).join('')}
+                  </div>
+
+                  <div class="border-t border-slate-800 pt-2.5 space-y-2">
+                    <div class="font-mono-num text-[10px] text-cyan-300 tracking-wider uppercase">
+                      Split-Brain Consensus &amp; SRE Operations
+                    </div>
+                    <button type="button" id="btn-toggle-partition" class="w-full text-left p-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/45 transition-colors">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-semibold text-rose-200">Simulate Network Partition</span>
+                        <span id="partition-toggle-badge" class="px-1.5 py-0.5 rounded font-mono-num text-[9.5px] bg-slate-900 border border-slate-700 text-slate-300">OFF</span>
+                      </div>
+                      <div class="text-[10.5px] text-slate-400 mt-0.5">Severs S4 &amp; S5 with red firewall barriers; halts minority writes while 4/6 Raft quorum stays live.</div>
+                    </button>
+                    <div id="chaos-quorum-status" class="font-mono-num text-[10.5px] rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-1.5 text-emerald-300">
+                      Raft Quorum: 6/6 Healthy Mesh · Leader shard-pg-01
+                    </div>
+                    <button type="button" id="btn-export-postmortem" class="w-full py-2 px-3 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-semibold font-mono-num transition-colors">
+                      Export Incident Postmortem (.md)
+                    </button>
+                    <div id="postmortem-export-status" class="hidden font-mono-num text-[10.5px] rounded-lg bg-emerald-950/45 border border-emerald-500/40 px-2.5 py-1.5 text-emerald-200"></div>
+                  </div>
+                </aside>
+
+                <!-- COLLAPSIBLE BOTTOM ISO 8583 BINARY WIRE INSPECTOR DRAWER -->
+                <section id="iso-wire-drawer" aria-label="ISO 8583 Binary Wire Inspector" class="hidden absolute bottom-0 left-0 right-0 z-30 border-t border-cyan-400/45 bg-[#070B13] shadow-2xl flex flex-col" style="height: min(48%, 350px);">
+                  <div class="px-3 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0A101C]">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono-num text-[11px] font-bold tracking-wider text-cyan-300">ISO 8583 BINARY WIRE INSPECTOR</span>
+                      <div class="flex items-center gap-1 bg-slate-950 p-0.5 rounded-md border border-slate-800">
+                        <button type="button" id="btn-iso-mti-0200" class="px-2 py-0.5 rounded font-mono-num text-[10.5px] text-slate-300 hover:text-white">MTI 0200 Req</button>
+                        <button type="button" id="btn-iso-mti-0210" class="px-2 py-0.5 rounded font-mono-num text-[10.5px] bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-semibold">MTI 0210 Resp</button>
+                      </div>
+                      <select id="iso-tx-select" aria-label="Select ISO 8583 Transaction Frame" class="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 font-mono-num text-[10.5px] text-slate-200 max-w-[230px]"></select>
+                    </div>
+                    <button type="button" id="btn-close-iso-wire" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 font-mono-num text-[10.5px] text-slate-300">Collapse ✕</button>
+                  </div>
+                  <div id="iso-wire-body" class="flex-1 min-h-0 overflow-y-auto p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 font-mono-num text-[11px]"></div>
+                </section>
+              </main>
+
+              <!-- RIGHT INSPECTOR & COMMAND ASSISTANT DRAWER -->
+              <aside id="inspector-drawer" class="w-80 lg:w-96 shrink-0 border-l border-cyan-500/15 bg-[#070A11] flex flex-col overflow-hidden">
+                <div class="px-2.5 py-2 border-b border-slate-800 flex items-center gap-1.5">
+                  <button type="button" id="btn-tab-forensics" class="flex-1 px-2 py-1.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-semibold whitespace-nowrap">
+                    Forensics &amp; What-If
+                  </button>
+                  <button type="button" id="btn-tab-copilot" class="flex-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold whitespace-nowrap">
+                    Command Assistant
+                  </button>
+                  <button type="button" id="btn-close-inspector" aria-label="Close Inspector" class="px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-400 hover:text-white text-[11px]">✕</button>
+                </div>
+                <div id="inspector-content" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs"></div>
+                <div id="copilot-panel" class="hidden flex-1 flex flex-col overflow-hidden p-3 space-y-2.5 text-xs">
+                  <div class="text-[11px] text-slate-400">
+                    Quick Analyst Operations: <span class="font-mono-num text-cyan-300">isolateGraphNode</span>, <span class="font-mono-num text-cyan-300">runCycleDetection</span>, <span class="font-mono-num text-cyan-300">simulateAttackScenario</span>, <span class="font-mono-num text-cyan-300">compileAndBacktestRule</span>, <span class="font-mono-num text-cyan-300">executeEscrowHold</span>.
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" data-copilot-cmd="Isolate node CH-0001 on the graph" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-200">Isolate Rohan (CH-0001)</button>
+                    <button type="button" data-copilot-cmd="Run Tarjan SCC cycle detection and filter rings only" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-rose-200">Scan Fraud Rings</button>
+                    <button type="button" data-copilot-cmd="Simulate synthetic identity bust-out collusion ring attack" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-violet-200">Simulate Fraud Ring</button>
+                    <button type="button" data-copilot-cmd="Compile and backtest rule: Escrow hold >= $2,000 on high-risk crypto MCC" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200">Backtest FX Rule</button>
+                    <button type="button" data-copilot-cmd="Execute escrow hold of $2400 on CH-0002 at M-VORTEX-FX" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-200">Hold $2,400 Priya</button>
+                  </div>
+                  <div id="copilot-log" class="flex-1 overflow-y-auto space-y-2 bg-slate-950/85 border border-slate-800 rounded-lg p-2.5 font-mono-num text-[11px]">
+                    <div class="text-slate-400">Command Assistant ready. Type an action or click a shortcut above.</div>
+                  </div>
+                  <div class="space-y-1.5 pt-1">
+                    <div class="flex gap-1.5">
+                      <input id="copilot-input" type="text" placeholder="Type a graph, policy, or hold command..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400/70" />
+                      <button type="button" id="btn-copilot-voice" title="Voice command (Web Speech API)" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs">Mic</button>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button type="button" id="btn-copilot-gemini" class="flex-1 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Run Smart Command</button>
+                      <button type="button" id="btn-copilot-local" class="flex-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Run Instant Tool</button>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            </div>
+
+            <!-- BOTTOM TIME-TRAVEL SCRUB BAR -->
+            <footer class="h-11 shrink-0 border-t border-cyan-500/20 bg-[#080C14] px-2.5 sm:px-3 flex items-center gap-2 sm:gap-3 z-30 font-mono-num text-[11px]">
+              <button type="button" id="btn-tt-play" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 text-[11px] font-semibold shrink-0">
+                Pause Live
+              </button>
+              <span id="tt-mode-badge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold shrink-0">LIVE</span>
+              <div id="tt-slider-wrap" class="flex items-center gap-2 flex-1 sm:flex-none sm:w-44 lg:w-56 min-w-0">
+                <span class="hidden sm:inline text-[10px] text-slate-500">REPLAY</span>
+                <input id="tt-slider" type="range" min="0" max="0" value="0" aria-label="Time-travel historical telemetry scrubber" class="flex-1 min-w-0 w-full accent-cyan-400 cursor-pointer" />
+              </div>
+              <div id="tt-summary-wrap" class="flex-1 min-w-0">
+                <div id="tt-summary" class="truncate text-slate-300">
+                  Streaming live payment telemetry &amp; SHA-256 ledger snapshots...
+                </div>
+              </div>
+              <button type="button" id="btn-toggle-iso-wire" class="px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                ISO 8583 Wire
+              </button>
+            </footer>
+
+            <!-- CMD+K SEARCH MODAL -->
+            <div id="cmdk-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-start justify-center pt-16 sm:pt-20 px-4">
+              <div class="w-full max-w-xl aegis-panel rounded-xl overflow-hidden shadow-2xl">
+                <div class="p-3 border-b border-slate-800 flex items-center gap-2">
+                  <input id="cmdk-input" type="text" placeholder="Search Transaction ID, Cardholder (Rohan Mehta / CH-0001), Merchant, or Device..." class="flex-1 bg-transparent text-sm font-mono-num text-slate-100 focus:outline-none" />
+                  <button type="button" id="btn-close-cmdk" class="px-2 py-1 rounded bg-slate-900 text-xs text-slate-400 hover:text-slate-200">ESC</button>
+                </div>
+                <div id="cmdk-results" class="max-h-80 overflow-y-auto divide-y divide-slate-800/70"></div>
+              </div>
+            </div>
+
+            <!-- ZK-KYC ZERO-KNOWLEDGE PROOF VERIFICATION MODAL -->
+            <div id="zkp-modal" role="dialog" aria-modal="true" aria-labelledby="zkp-modal-title" class="hidden fixed inset-0 z-[65] bg-black/80 flex items-center justify-center p-4">
+              <div class="w-full max-w-2xl aegis-panel rounded-2xl border border-emerald-400/45 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+                <div class="px-4 py-3 border-b border-slate-800 bg-[#0A101C] flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-mono-num text-[10px] text-emerald-300 tracking-widest uppercase">Zero-Knowledge Compliance Attestation</div>
+                    <h2 id="zkp-modal-title" class="text-sm font-bold text-white">ZK-KYC Groth16 Proof Verifier (Zero PII Exposure)</h2>
+                  </div>
+                  <button type="button" id="btn-close-zkp" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300">✕</button>
+                </div>
+                <div id="zkp-modal-body" class="p-4 overflow-y-auto space-y-3 font-mono-num text-xs"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===============================================================
+               POP-UP SIGN-IN MODAL PANEL (User ID: 001 / Password: 001)
+               =============================================================== -->
+          <div id="signin-modal" role="dialog" aria-modal="true" aria-labelledby="signin-modal-title" class="hidden fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="w-full max-w-md aegis-panel-blur rounded-2xl p-6 shadow-2xl border border-cyan-400/40 space-y-5">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <div class="font-mono-num text-[10.5px] text-cyan-300 uppercase tracking-widest">AegisPay Access</div>
+                  <h2 id="signin-modal-title" class="text-lg font-bold text-white mt-0.5">Analyst Sign In</h2>
+                  <p class="text-xs text-slate-400 mt-1">Sign in to unlock all payment, ledger, fraud, and telemetry dashboards.</p>
+                </div>
+                <button type="button" id="btn-close-signin" aria-label="Close sign in panel" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300">✕</button>
+              </div>
+
+              <form id="signin-form" class="space-y-3.5" novalidate>
+                <div class="space-y-1">
+                  <label for="signin-userid" class="block text-xs font-medium text-slate-200">User ID</label>
+                  <input id="signin-userid" name="userId" type="text" autocomplete="username" placeholder="Enter User ID (001)" required class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 px-3.5 py-2.5 text-sm font-mono-num text-white focus:outline-none" />
+                </div>
+
+                <div class="space-y-1">
+                  <label for="signin-password" class="block text-xs font-medium text-slate-200">Password</label>
+                  <input id="signin-password" name="password" type="password" autocomplete="current-password" placeholder="Enter Password (001)" required class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 px-3.5 py-2.5 text-sm font-mono-num text-white focus:outline-none" />
+                </div>
+
+                <div id="signin-error" class="hidden rounded-lg px-3 py-2 bg-rose-500/15 border border-rose-400/50 text-rose-200 text-xs font-mono-num"></div>
+
+                <div class="flex items-center justify-between gap-2 rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2 text-[11px] font-mono-num text-slate-300">
+                  <span>Demo: ID <strong class="text-cyan-300">001</strong> · Pass <strong class="text-cyan-300">001</strong></span>
+                  <button type="button" id="btn-fill-demo-creds" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[10.5px] font-semibold">Fill 001 / 001</button>
+                </div>
+
+                <button type="submit" id="btn-submit-signin" class="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-bold tracking-wide transition-colors">
+                  Sign In to Dashboard
+                </button>
+              </form>
+            </div>
           </div>
         </div>
       </div>
     `;
+
+    this.outerStageEl = this.rootEl.querySelector('#device-stage-outer')!;
+    this.authGateEl = this.rootEl.querySelector('#auth-gate-screen')!;
+    this.workspaceShellEl = this.rootEl.querySelector('#workspace-shell')!;
+    this.signInModalEl = this.rootEl.querySelector('#signin-modal')!;
+    this.signInFormEl = this.rootEl.querySelector('#signin-form') as HTMLFormElement;
+    this.signInUserInputEl = this.rootEl.querySelector('#signin-userid') as HTMLInputElement;
+    this.signInPassInputEl = this.rootEl.querySelector('#signin-password') as HTMLInputElement;
+    this.signInErrorEl = this.rootEl.querySelector('#signin-error')!;
+    this.leftNavRailEl = this.rootEl.querySelector('#left-nav-rail')!;
+    this.drawerBackdropEl = this.rootEl.querySelector('#drawer-backdrop')!;
 
     this.stageTopologyEl = this.rootEl.querySelector('#stage-topology')!;
     this.view2dLayerEl = this.rootEl.querySelector('#view-2d-layer')!;
@@ -511,6 +755,10 @@ class AegisCommandCenter {
     this.copilotLogEl = this.rootEl.querySelector('#copilot-log')!;
     this.copilotInputEl = this.rootEl.querySelector('#copilot-input') as HTMLInputElement;
     this.chaosDrawerEl = this.rootEl.querySelector('#chaos-drawer')!;
+    this.isoDrawerEl = this.rootEl.querySelector('#iso-wire-drawer')!;
+    this.isoDrawerBodyEl = this.rootEl.querySelector('#iso-wire-body')!;
+    this.zkpModalEl = this.rootEl.querySelector('#zkp-modal')!;
+    this.zkpModalBodyEl = this.rootEl.querySelector('#zkp-modal-body')!;
     this.searchModalEl = this.rootEl.querySelector('#cmdk-modal')!;
     this.searchResultsEl = this.rootEl.querySelector('#cmdk-results')!;
     this.searchInputEl = this.rootEl.querySelector('#cmdk-input') as HTMLInputElement;
@@ -591,7 +839,11 @@ class AegisCommandCenter {
         const res = await fetch('/api/ml/models/promote', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ actor: this.currentUser?.email ?? 'Principal ML Ops Lead' }),
+          body: JSON.stringify({
+            actor: this.operatorSession
+              ? `${this.operatorSession.fullName} (ID: ${this.operatorSession.userId})`
+              : 'Rohan Mehta (ID: 001)',
+          }),
         });
         const data = await res.json();
         if (data.dashboard) {
@@ -621,10 +873,15 @@ class AegisCommandCenter {
     });
     this.stageTelemetryEl.appendChild(this.telemetryView.root);
 
-    this.ledgerView = new LedgerView(async () => {
-      await this.refreshDashboard();
-      await this.refreshGraph();
-    });
+    this.ledgerView = new LedgerView(
+      async () => {
+        await this.refreshDashboard();
+        await this.refreshGraph();
+      },
+      (snowflakeId) => {
+        this.openZkpModal(snowflakeId);
+      },
+    );
     this.stageLedgerEl.appendChild(this.ledgerView.root);
 
     this.warRoomView = new WarRoomView(async () => {
@@ -709,22 +966,148 @@ class AegisCommandCenter {
       });
     });
 
+    // Multi-device View Switcher (available on both Sign-In Gate and Unlocked Workspace)
+    const deviceSelects = [
+      this.rootEl.querySelector('#device-mode-select') as HTMLSelectElement | null,
+      this.rootEl.querySelector('#gate-device-select') as HTMLSelectElement | null,
+    ];
+    for (const sel of deviceSelects) {
+      sel?.addEventListener('change', () => {
+        const val = sel.value as DeviceViewMode;
+        this.setDeviceViewMode(val);
+      });
+    }
+
+    // Mobile / Tablet Slide-Over Left Nav Drawer
+    this.rootEl.querySelector('#btn-mobile-menu')?.addEventListener('click', () => {
+      this.setMobileNavOpen(!this.mobileNavOpen);
+    });
+    this.rootEl.querySelector('#btn-close-mobile-menu')?.addEventListener('click', () => {
+      this.setMobileNavOpen(false);
+    });
+    this.drawerBackdropEl.addEventListener('click', () => {
+      this.setMobileNavOpen(false);
+      if (this.isCompactLayout() && !this.inspectorCollapsed) {
+        this.inspectorCollapsed = true;
+        this.inspectorDrawerEl.classList.add('hidden');
+      }
+      this.updateBackdropVisibility();
+    });
+
     this.rootEl.querySelector('#btn-toggle-inspector')?.addEventListener('click', () => {
       this.inspectorCollapsed = !this.inspectorCollapsed;
+      if (!this.inspectorCollapsed && this.isCompactLayout()) {
+        this.setMobileNavOpen(false);
+      }
       this.inspectorDrawerEl.classList.toggle('hidden', this.inspectorCollapsed);
-      this.topologyGraph?.resize();
-      this.vaultArena3D?.resize();
-      this.deepMlOpsView.resize();
-      this.telemetryView.resize();
+      this.updateBackdropVisibility();
+      this.resizeAllVisualizers();
+    });
+    this.rootEl.querySelector('#btn-close-inspector')?.addEventListener('click', () => {
+      this.inspectorCollapsed = true;
+      this.inspectorDrawerEl.classList.add('hidden');
+      this.updateBackdropVisibility();
+      this.resizeAllVisualizers();
     });
 
     this.rootEl.querySelector('#btn-toggle-chaos')?.addEventListener('click', () => {
       this.chaosDrawerOpen = !this.chaosDrawerOpen;
       this.chaosDrawerEl.classList.toggle('hidden', !this.chaosDrawerOpen);
     });
+    this.rootEl.querySelector('#btn-mobile-quick-chaos')?.addEventListener('click', () => {
+      this.chaosDrawerOpen = !this.chaosDrawerOpen;
+      this.chaosDrawerEl.classList.toggle('hidden', !this.chaosDrawerOpen);
+    });
+    this.rootEl.querySelector('#btn-mobile-quick-search')?.addEventListener('click', () => {
+      this.toggleSearch(true);
+    });
     this.rootEl.querySelector('#btn-close-chaos')?.addEventListener('click', () => {
       this.chaosDrawerOpen = false;
       this.chaosDrawerEl.classList.add('hidden');
+    });
+
+    const togglePartition = async () => {
+      const res = await fetch('/api/chaos/partition', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (data.dashboard) {
+        this.applyDashboard(data.dashboard as DashboardState);
+      }
+      await this.refreshGraph();
+    };
+    this.rootEl.querySelector('#btn-toggle-partition')?.addEventListener('click', () => {
+      void togglePartition();
+    });
+    this.rootEl.querySelector('#btn-3d-partition')?.addEventListener('click', () => {
+      void togglePartition();
+    });
+
+    this.rootEl.querySelector('#btn-export-postmortem')?.addEventListener('click', async () => {
+      const statusEl = this.rootEl.querySelector('#postmortem-export-status');
+      try {
+        const res = await fetch('/api/sre/postmortem');
+        const data = (await res.json()) as {
+          filename: string;
+          markdown: string;
+          generatedAt: string;
+        };
+        const blob = new Blob([data.markdown], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = data.filename || 'aegispay-sre-postmortem.md';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        if (statusEl) {
+          statusEl.classList.remove('hidden');
+          statusEl.textContent = `Exported ${data.filename} (${data.markdown.length.toLocaleString()} bytes)`;
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.classList.remove('hidden');
+          statusEl.textContent = `Export error: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
+    });
+
+    // ISO 8583 Collapsible Binary Wire Inspector Controls
+    this.rootEl.querySelector('#btn-toggle-iso-wire')?.addEventListener('click', () => {
+      this.isoDrawerOpen = !this.isoDrawerOpen;
+      this.isoDrawerEl.classList.toggle('hidden', !this.isoDrawerOpen);
+      if (this.isoDrawerOpen) {
+        this.renderIsoWireDrawer();
+      }
+      setTimeout(() => this.resizeAllVisualizers(), 80);
+    });
+    this.rootEl.querySelector('#btn-close-iso-wire')?.addEventListener('click', () => {
+      this.isoDrawerOpen = false;
+      this.isoDrawerEl.classList.add('hidden');
+      setTimeout(() => this.resizeAllVisualizers(), 80);
+    });
+    this.rootEl.querySelector('#btn-iso-mti-0200')?.addEventListener('click', () => {
+      this.isoActiveMti = '0200';
+      this.renderIsoWireDrawer();
+    });
+    this.rootEl.querySelector('#btn-iso-mti-0210')?.addEventListener('click', () => {
+      this.isoActiveMti = '0210';
+      this.renderIsoWireDrawer();
+    });
+    this.rootEl.querySelector('#iso-tx-select')?.addEventListener('change', (ev) => {
+      this.isoSelectedTxId = (ev.target as HTMLSelectElement).value || null;
+      this.renderIsoWireDrawer();
+    });
+
+    // ZKP Verification Modal close bindings
+    this.rootEl.querySelector('#btn-close-zkp')?.addEventListener('click', () => {
+      this.zkpModalEl.classList.add('hidden');
+    });
+    this.zkpModalEl.addEventListener('click', (ev) => {
+      if (ev.target === this.zkpModalEl) this.zkpModalEl.classList.add('hidden');
     });
 
     this.rootEl.querySelectorAll('.chaos-btn').forEach((btn) => {
@@ -760,8 +1143,9 @@ class AegisCommandCenter {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         this.toggleSearch(!this.searchOpen);
-      } else if (e.key === 'Escape' && this.searchOpen) {
-        this.toggleSearch(false);
+      } else if (e.key === 'Escape') {
+        if (this.searchOpen) this.toggleSearch(false);
+        this.zkpModalEl.classList.add('hidden');
       }
     });
 
@@ -787,10 +1171,8 @@ class AegisCommandCenter {
     });
 
     window.addEventListener('resize', () => {
-      this.topologyGraph?.resize();
-      this.vaultArena3D?.resize();
-      this.deepMlOpsView.resize();
-      this.telemetryView.resize();
+      this.syncResponsiveLayout();
+      this.resizeAllVisualizers();
       if (this.xrInitialized && !this.stageSpatialXrEl.classList.contains('hidden')) {
         const rect = this.stageSpatialXrEl.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
@@ -978,21 +1360,217 @@ class AegisCommandCenter {
     }
   }
 
-  private bindAuth(): void {
-    this.authBtnEl.addEventListener('click', async () => {
-      if (this.currentUser) {
-        await logOut();
+  private isCompactLayout(): boolean {
+    const mode = this.outerStageEl.getAttribute('data-layout-compact');
+    return mode === 'mobile' || mode === 'tablet';
+  }
+
+  private setDeviceViewMode(mode: DeviceViewMode): void {
+    this.deviceMode = mode;
+    this.outerStageEl.setAttribute('data-device-mode', mode);
+    const selects = [
+      this.rootEl.querySelector('#device-mode-select') as HTMLSelectElement | null,
+      this.rootEl.querySelector('#gate-device-select') as HTMLSelectElement | null,
+    ];
+    for (const sel of selects) {
+      if (sel && sel.value !== mode) sel.value = mode;
+    }
+    this.syncResponsiveLayout();
+    setTimeout(() => this.resizeAllVisualizers(), 240);
+  }
+
+  private syncResponsiveLayout(): void {
+    const effectiveWidth =
+      this.deviceMode === 'mobile'
+        ? 375
+        : this.deviceMode === 'iphone'
+          ? 390
+          : this.deviceMode === 'ipad'
+            ? 820
+            : this.deviceMode === 'tablet'
+              ? 1024
+              : window.innerWidth;
+
+    const compact: 'mobile' | 'tablet' | 'desktop' =
+      effectiveWidth <= 640 ? 'mobile' : effectiveWidth <= 1180 ? 'tablet' : 'desktop';
+
+    const prevCompact = this.outerStageEl.getAttribute('data-layout-compact');
+    this.outerStageEl.setAttribute('data-layout-compact', compact);
+
+    if (compact !== prevCompact) {
+      if (compact === 'mobile' || compact === 'tablet') {
+        this.inspectorCollapsed = true;
+        this.inspectorDrawerEl.classList.add('hidden');
+        this.setMobileNavOpen(false);
       } else {
-        await signInWithGoogle().catch(() => {});
+        this.inspectorCollapsed = false;
+        this.inspectorDrawerEl.classList.remove('hidden');
+        this.setMobileNavOpen(false);
+      }
+    }
+    this.updateBackdropVisibility();
+  }
+
+  private setMobileNavOpen(open: boolean): void {
+    this.mobileNavOpen = open;
+    this.leftNavRailEl.classList.toggle('drawer-open', open);
+    if (open && this.isCompactLayout()) {
+      this.inspectorCollapsed = true;
+      this.inspectorDrawerEl.classList.add('hidden');
+    }
+    this.updateBackdropVisibility();
+  }
+
+  private updateBackdropVisibility(): void {
+    const show =
+      this.isCompactLayout() && (this.mobileNavOpen || !this.inspectorCollapsed);
+    this.drawerBackdropEl.classList.toggle('hidden', !show);
+  }
+
+  private resizeAllVisualizers(): void {
+    this.topologyGraph?.resize();
+    this.vaultArena3D?.resize();
+    this.deepMlOpsView.resize();
+    this.telemetryView.resize();
+  }
+
+  private openSignInModal(): void {
+    this.signInErrorEl.classList.add('hidden');
+    this.signInErrorEl.textContent = '';
+    this.signInModalEl.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      this.signInUserInputEl.focus();
+    });
+  }
+
+  private closeSignInModal(): void {
+    this.signInModalEl.classList.add('hidden');
+  }
+
+  private unlockWorkspace(session: OperatorSession, token: string): void {
+    this.operatorToken = token;
+    this.operatorSession = session;
+    this.closeSignInModal();
+    this.authGateEl.classList.add('hidden');
+    this.workspaceShellEl.classList.remove('hidden');
+
+    this.authBtnEl.textContent = `Sign Out (${session.userId})`;
+    const railOp = this.rootEl.querySelector('#rail-operator');
+    if (railOp) railOp.textContent = `${session.fullName.split(' ')[0]} (${session.userId})`;
+
+    this.ledgerView.setAuthenticated(true);
+    this.warRoomView.setAuthenticated(true);
+    this.syncResponsiveLayout();
+
+    void this.initialLoad().then(() => {
+      requestAnimationFrame(() => this.resizeAllVisualizers());
+    });
+    this.connectTelemetrySocket();
+  }
+
+  private async lockWorkspace(): Promise<void> {
+    const token = this.operatorToken;
+    this.operatorToken = null;
+    this.operatorSession = null;
+
+    if (this.ws) {
+      const activeWs = this.ws;
+      this.ws = null;
+      try {
+        activeWs.close();
+      } catch {
+        // ignore close error
+      }
+    }
+
+    if (token) {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+
+    this.ledgerView.setAuthenticated(false);
+    this.warRoomView.setAuthenticated(false);
+    this.workspaceShellEl.classList.add('hidden');
+    this.authGateEl.classList.remove('hidden');
+    this.signInPassInputEl.value = '';
+  }
+
+  private bindAuth(): void {
+    this.rootEl.querySelector('#btn-gate-signin-top')?.addEventListener('click', () => {
+      this.openSignInModal();
+    });
+    this.rootEl.querySelector('#btn-gate-signin-hero')?.addEventListener('click', () => {
+      this.openSignInModal();
+    });
+    this.rootEl.querySelector('#btn-close-signin')?.addEventListener('click', () => {
+      this.closeSignInModal();
+    });
+    this.signInModalEl.addEventListener('click', (ev) => {
+      if (ev.target === this.signInModalEl) this.closeSignInModal();
+    });
+
+    this.rootEl.querySelector('#btn-fill-demo-creds')?.addEventListener('click', () => {
+      this.signInUserInputEl.value = '001';
+      this.signInPassInputEl.value = '001';
+      this.signInErrorEl.classList.add('hidden');
+      this.signInUserInputEl.focus();
+    });
+
+    this.signInFormEl.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const userId = this.signInUserInputEl.value.trim();
+      const password = this.signInPassInputEl.value.trim();
+      this.signInErrorEl.classList.add('hidden');
+
+      if (!userId || !password) {
+        this.signInErrorEl.textContent = 'Please enter both User ID (001) and Password (001).';
+        this.signInErrorEl.classList.remove('hidden');
+        return;
+      }
+
+      const submitBtn = this.rootEl.querySelector('#btn-submit-signin') as HTMLButtonElement | null;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Signing In...';
+      }
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, password }),
+        });
+        const data = (await res.json()) as {
+          authenticated?: boolean;
+          token?: string;
+          operator?: OperatorSession;
+          error?: string;
+        };
+        if (!res.ok || !data.authenticated || !data.token || !data.operator) {
+          this.signInErrorEl.textContent = data.error || 'Invalid User ID or Password. Try 001 / 001.';
+          this.signInErrorEl.classList.remove('hidden');
+          return;
+        }
+        this.unlockWorkspace(data.operator, data.token);
+      } catch {
+        this.signInErrorEl.textContent = 'Unable to reach sign-in server. Please try again.';
+        this.signInErrorEl.classList.remove('hidden');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Sign In to Dashboard';
+        }
       }
     });
 
-    onAuthStateChanged(auth, (user) => {
-      this.currentUser = user;
-      const signedIn = Boolean(user);
-      this.authBtnEl.textContent = user ? `Sign Out (${user.email?.split('@')[0] ?? 'User'})` : 'Sign In';
-      this.ledgerView.setAuthenticated(signedIn);
-      this.warRoomView.setAuthenticated(signedIn);
+    this.authBtnEl.addEventListener('click', () => {
+      if (this.operatorToken) {
+        void this.lockWorkspace();
+      } else {
+        this.openSignInModal();
+      }
     });
   }
 
@@ -1002,7 +1580,12 @@ class AegisCommandCenter {
     this.view2dLayerEl.classList.toggle('hidden', is3d);
     this.view3dLayerEl.classList.toggle('hidden', !is3d);
     this.toolbar2dEl.classList.toggle('hidden', is3d);
-    this.rootEl.querySelector('#legend-2d-bar')?.classList.toggle('hidden', is3d);
+    const legend2dEl = this.rootEl.querySelector('#legend-2d-bar') as HTMLElement | null;
+    if (legend2dEl) {
+      legend2dEl.classList.toggle('hidden', is3d);
+      legend2dEl.classList.toggle('md:flex', !is3d);
+      legend2dEl.style.display = is3d ? 'none' : '';
+    }
     this.toolbar3dEl.classList.toggle('hidden', !is3d);
 
     const btn2d = this.rootEl.querySelector('#btn-mode-2d');
@@ -1053,6 +1636,9 @@ class AegisCommandCenter {
 
   private switchTab(tab: ActiveTab): void {
     this.activeTab = tab;
+    if (this.isCompactLayout()) {
+      this.setMobileNavOpen(false);
+    }
     const isUnifiedCanvas = tab === 'topology' || tab === 'spatialxr';
     this.stageTopologyEl.classList.toggle('hidden', !isUnifiedCanvas);
     this.stageDeepMlEl.classList.toggle('hidden', tab !== 'deepml');
@@ -1105,8 +1691,8 @@ class AegisCommandCenter {
 
     const options = new xb.Options();
     options.canvas = canvas;
-    options.setAppTitle('AegisPay AI');
-    options.setAppDescription('Spatial Transaction Topology & Consistent Hashing Arena');
+    options.setAppTitle('AegisPay');
+    options.setAppDescription('Spatial Payment Topology & Shard Vault Map');
     options.xrButton.enabled = false;
     options.xrButton.alwaysAutostartSimulator = false;
     options.simulator.instructions.enabled = false;
@@ -1214,9 +1800,13 @@ class AegisCommandCenter {
       setText('#kpi-p99', `${t.p99LatencyMs.toFixed(1)}ms`);
       setText('#kpi-cache', `${t.cacheHitRatePct.toFixed(1)}%`);
       setText('#kpi-prevented', `$${t.preventedFraudUsd.toLocaleString()}`);
-      setText('#kpi-agents', `${t.activeAgents}`);
       setText('#kpi-hw-val', `${Math.round(t.cpuUsagePct ?? 0)}%/${Math.round(t.gpuUsagePct ?? 0)}%`);
       setText('#kpi-merkle', `${(t.merkleRootHash ?? '').slice(0, 10)}…`);
+      setText('#mkpi-tps', `${t.liveTps}`);
+      setText('#mkpi-p99', `${t.p99LatencyMs.toFixed(1)}ms`);
+      setText('#mkpi-prevented', `$${t.preventedFraudUsd.toLocaleString()}`);
+      setText('#mkpi-hw', `${Math.round(t.cpuUsagePct ?? 0)}%/${Math.round(t.gpuUsagePct ?? 0)}%`);
+      setText('#mkpi-scc', String(t.sccRingCount));
       setText('#rail-scenario', t.scenario.replace(/_/g, ' '));
       setText('#rail-ledger', t.ledgerBalanced ? 'BALANCED' : 'ALERT');
       setText('#rail-scc', String(t.sccRingCount));
@@ -1254,11 +1844,293 @@ class AegisCommandCenter {
       });
     }
 
-    this.ledgerView.update(data.ledger);
+    this.ledgerView.update(data.ledger, data.raftQuorum, data.transactions);
     this.warRoomView.update(data.dossiers, data.transactions);
+    this.syncPartitionControls(data.raftQuorum);
+    if (this.isoDrawerOpen) {
+      this.renderIsoWireDrawer();
+    }
     this.sync3DArena();
     this.syncXrScene();
     this.renderInspector();
+  }
+
+  private syncPartitionControls(raft?: RaftQuorumState): void {
+    const active = Boolean(raft?.partitionActive);
+    const badge = this.rootEl.querySelector('#partition-toggle-badge');
+    if (badge) {
+      badge.textContent = active ? 'ACTIVE' : 'OFF';
+      badge.className = active
+        ? 'px-1.5 py-0.5 rounded font-mono-num text-[9.5px] bg-rose-500/30 border border-rose-400/70 text-rose-100 font-bold'
+        : 'px-1.5 py-0.5 rounded font-mono-num text-[9.5px] bg-slate-900 border border-slate-700 text-slate-300';
+    }
+    const statusEl = this.rootEl.querySelector('#chaos-quorum-status');
+    if (statusEl && raft) {
+      statusEl.className = active
+        ? 'font-mono-num text-[10.5px] rounded-lg bg-rose-950/50 border border-rose-500/50 px-2.5 py-1.5 text-rose-200'
+        : 'font-mono-num text-[10.5px] rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-1.5 text-emerald-300';
+      statusEl.textContent = active
+        ? `Term #${raft.term}: ${raft.majorityCount}/${raft.totalNodes} Majority Committing · S4/S5 Halted (${raft.minorityWritesHaltedCount} fenced)`
+        : `Raft Quorum: ${raft.majorityCount}/${raft.totalNodes} Healthy Mesh · Leader ${raft.leaderShard}`;
+    }
+    const hudBanner = this.rootEl.querySelector('#hud-3d-partition-banner');
+    if (hudBanner) {
+      hudBanner.classList.toggle('hidden', !active);
+      if (active && raft) {
+        hudBanner.textContent = `SPLIT-BRAIN PARTITION: ${raft.majorityCount}/${raft.totalNodes} RAFT QUORUM ACTIVE · S4/S5 MINORITY WRITES HALTED (${raft.minorityWritesHaltedCount} FENCED)`;
+      }
+    }
+    const btn3d = this.rootEl.querySelector('#btn-3d-partition');
+    if (btn3d) {
+      btn3d.textContent = active ? 'Heal Network Partition' : 'Simulate Network Partition';
+      btn3d.className = active
+        ? 'px-2.5 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 border border-rose-300 text-white text-[11px] font-bold whitespace-nowrap'
+        : 'px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-rose-950/80 border border-rose-400/50 text-rose-200 text-[11px] font-semibold whitespace-nowrap';
+    }
+  }
+
+  private renderIsoWireDrawer(): void {
+    const frames = this.dashboard?.iso8583Frames ?? [];
+    const btn0200 = this.rootEl.querySelector('#btn-iso-mti-0200');
+    const btn0210 = this.rootEl.querySelector('#btn-iso-mti-0210');
+    if (btn0200 && btn0210) {
+      btn0200.className =
+        this.isoActiveMti === '0200'
+          ? 'px-2 py-0.5 rounded font-mono-num text-[10.5px] bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-semibold'
+          : 'px-2 py-0.5 rounded font-mono-num text-[10.5px] text-slate-300 hover:text-white';
+      btn0210.className =
+        this.isoActiveMti === '0210'
+          ? 'px-2 py-0.5 rounded font-mono-num text-[10.5px] bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-semibold'
+          : 'px-2 py-0.5 rounded font-mono-num text-[10.5px] text-slate-300 hover:text-white';
+    }
+
+    const selectEl = this.rootEl.querySelector('#iso-tx-select') as HTMLSelectElement | null;
+    if (selectEl) {
+      const prevVal = this.isoSelectedTxId;
+      selectEl.innerHTML = frames
+        .map(
+          (f) =>
+            `<option value="${escapeHtml(f.snowflakeId)}">${escapeHtml(f.cardholderId)} → ${escapeHtml(f.merchantId)} [${escapeHtml(f.status)}]</option>`,
+        )
+        .join('');
+      if (prevVal && frames.some((f) => f.snowflakeId === prevVal)) {
+        selectEl.value = prevVal;
+      } else if (frames[0]) {
+        selectEl.value = frames[0].snowflakeId;
+      }
+    }
+
+    const pair =
+      (this.isoSelectedTxId
+        ? frames.find((f) => f.snowflakeId === this.isoSelectedTxId)
+        : undefined) ?? frames[0];
+    if (!pair) {
+      this.isoDrawerBodyEl.innerHTML = `<div class="col-span-12 text-slate-400">Waiting for live ISO 8583 authorization frames...</div>`;
+      return;
+    }
+
+    const frame = this.isoActiveMti === '0200' ? pair.request0200 : pair.response0210;
+    const matchedTx = this.dashboard?.transactions.find((t) => t.snowflakeId === pair.snowflakeId);
+    const zkp = matchedTx?.zkpAttestation;
+
+    const hexRowsHtml = frame.hexDump
+      .map(
+        (row) => `
+        <div class="flex gap-2 leading-relaxed">
+          <span class="text-slate-500 shrink-0">${escapeHtml(row.offset)}:</span>
+          <span class="text-cyan-200 flex-1 break-all">${escapeHtml(row.hex)}</span>
+          <span class="text-violet-300 shrink-0 hidden sm:inline">${escapeHtml(row.ascii)}</span>
+        </div>
+      `,
+      )
+      .join('');
+
+    const fieldsRowsHtml = frame.fields
+      .map(
+        (f) => `
+        <tr class="border-b border-slate-800/70 hover:bg-slate-900/50">
+          <td class="py-1 pr-2 text-cyan-300 font-bold whitespace-nowrap">DE-${f.de}</td>
+          <td class="py-1 pr-2 text-slate-300 whitespace-nowrap">${escapeHtml(f.name)}</td>
+          <td class="py-1 pr-2 text-amber-200 break-all">${escapeHtml(f.rawValue)}</td>
+          <td class="py-1 text-slate-200">${escapeHtml(f.decoded)}</td>
+        </tr>
+      `,
+      )
+      .join('');
+
+    this.isoDrawerBodyEl.innerHTML = `
+      <div class="lg:col-span-4 bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-2 overflow-y-auto">
+        <div class="flex flex-wrap items-center justify-between gap-1 border-b border-slate-800 pb-1.5">
+          <span class="text-[10.5px] font-bold text-cyan-300">RAW HEX WIRE (${frame.byteLength} BYTES)</span>
+          <span class="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-violet-200 text-[9.5px]">MTI ${frame.mti}</span>
+        </div>
+        <div class="grid grid-cols-1 gap-1 text-[10px]">
+          <div class="bg-slate-900/90 rounded px-2 py-1 border border-cyan-500/25">
+            <span class="text-slate-400">Primary Bitmap (64b):</span>
+            <span class="text-emerald-300 ml-1 font-semibold">${escapeHtml(frame.primaryBitmapHex)}</span>
+          </div>
+          <div class="bg-slate-900/90 rounded px-2 py-1 border border-violet-500/25">
+            <span class="text-slate-400">Secondary Bitmap (64b):</span>
+            <span class="text-violet-300 ml-1 font-semibold">${escapeHtml(frame.secondaryBitmapHex)}</span>
+          </div>
+        </div>
+        <div class="bg-[#05070B] border border-slate-800/90 rounded p-2 text-[10px] space-y-0.5">
+          ${hexRowsHtml}
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-2 overflow-y-auto">
+        <div class="flex flex-wrap items-center justify-between gap-1 border-b border-slate-800 pb-1.5">
+          <span class="text-[10.5px] font-bold text-emerald-300">DECODED FINANCIAL ELEMENTS (BITS: ${frame.activeBits.join(', ')})</span>
+          ${
+            zkp
+              ? `<button type="button" id="btn-iso-inspect-zkp" data-zkp-tx="${escapeHtml(pair.snowflakeId)}" class="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[9.5px] font-semibold">ZK-KYC ${escapeHtml(zkp.proofHash.slice(0, 8))}…</button>`
+              : ''
+          }
+        </div>
+        <table class="w-full text-left border-collapse text-[10px]">
+          <thead class="text-slate-500 border-b border-slate-800">
+            <tr>
+              <th class="pb-1 pr-2">Field</th>
+              <th class="pb-1 pr-2">Element</th>
+              <th class="pb-1 pr-2">Wire Val</th>
+              <th class="pb-1">Decoded Meaning</th>
+            </tr>
+          </thead>
+          <tbody>${fieldsRowsHtml}</tbody>
+        </table>
+      </div>
+
+      <div class="lg:col-span-3 bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1.5 overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+          <span class="text-[10.5px] font-bold text-amber-300">JSON REST PAYLOAD</span>
+          <span class="text-[9.5px] text-slate-400">Dual-Protocol</span>
+        </div>
+        <pre class="text-[10px] leading-relaxed text-slate-200 whitespace-pre-wrap break-all">${escapeHtml(JSON.stringify(pair.jsonPayload, null, 2))}</pre>
+      </div>
+    `;
+
+    this.isoDrawerBodyEl.querySelector('#btn-iso-inspect-zkp')?.addEventListener('click', () => {
+      this.openZkpModal(pair.snowflakeId);
+    });
+  }
+
+  private openZkpModal(snowflakeId?: string): void {
+    const tx =
+      (snowflakeId
+        ? this.dashboard?.transactions.find((t) => t.snowflakeId === snowflakeId)
+        : undefined) ??
+      this.dashboard?.transactions.find((t) => Boolean(t.zkpAttestation));
+    if (!tx || !tx.zkpAttestation) return;
+
+    this.zkpModalTxId = tx.snowflakeId;
+    const z = tx.zkpAttestation;
+    this.zkpModalEl.classList.remove('hidden');
+
+    this.zkpModalBodyEl.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/90 border border-slate-800 rounded-xl p-3">
+        <div>
+          <div class="text-[10px] text-slate-400">CROSS-BORDER TRANSACTION CORRIDOR</div>
+          <div class="text-sm font-bold text-cyan-300 mt-0.5">
+            ${escapeHtml(tx.cardholderId)} (${escapeHtml(z.publicSignals.originCountry)}) → ${escapeHtml(tx.merchantId)} (${escapeHtml(z.publicSignals.destinationCountry)})
+          </div>
+          <div class="text-[10.5px] text-slate-400 mt-0.5">Snowflake ${escapeHtml(tx.snowflakeId)} · $${(tx.amountCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+        </div>
+        <span class="px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+          z.verified
+            ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+            : 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+        }">${z.verified ? 'ZK-KYC VERIFIED' : 'SANCTIONS HOLD'}</span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
+          <div class="text-[10px] text-slate-500">PROOF SCHEME &amp; CIRCUIT</div>
+          <div class="text-cyan-200 font-semibold">${escapeHtml(z.scheme)}</div>
+          <div class="text-[10.5px] text-slate-400">${escapeHtml(z.circuitId)} · VK ${escapeHtml(z.verifierKeyId)}</div>
+        </div>
+        <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
+          <div class="text-[10px] text-slate-500">REGULATORY FRAMEWORK</div>
+          <div class="text-emerald-300 font-semibold">${escapeHtml(z.publicSignals.regulatoryFramework)}</div>
+          <div class="text-[10.5px] text-slate-400">Verify Latency: ${z.verificationTimeMs} ms · Raw PII Exposed: 0 bytes</div>
+        </div>
+      </div>
+
+      <div class="bg-slate-950/90 border border-cyan-500/30 rounded-lg p-3 space-y-1.5 text-[10.5px]">
+        <div class="text-[10px] text-cyan-300 font-semibold">CRYPTOGRAPHIC ZK-SNARK COMMITMENT &amp; PROOF DIGEST</div>
+        <div class="break-all"><span class="text-slate-500">Proof Hash:</span> <span class="text-emerald-300">${escapeHtml(z.proofHash)}</span></div>
+        <div class="break-all"><span class="text-slate-500">Commitment:</span> <span class="text-cyan-200">${escapeHtml(z.commitment)}</span></div>
+        <div class="break-all"><span class="text-slate-500">Nullifier:</span> <span class="text-violet-300">${escapeHtml(z.nullifierHash)}</span></div>
+        <div class="grid grid-cols-1 gap-1 pt-1 text-[10px] text-slate-400">
+          <div class="truncate">π_A (G1): ${escapeHtml(z.proofPoints.pi_a)}</div>
+          <div class="truncate">π_B (G2): ${escapeHtml(z.proofPoints.pi_b)}</div>
+          <div class="truncate">π_C (G1): ${escapeHtml(z.proofPoints.pi_c)}</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
+          <div class="text-[10px] text-emerald-300 font-semibold">PUBLIC COMPLIANCE SIGNALS</div>
+          <div class="text-[10.5px] text-slate-200">• Jurisdiction Cleared: <span class="text-emerald-300">${String(z.publicSignals.jurisdictionPassed)}</span></div>
+          <div class="text-[10.5px] text-slate-200">• OFAC / Sanctions Check: <span class="${z.publicSignals.sanctionsCleared ? 'text-emerald-300' : 'text-rose-300'}">${String(z.publicSignals.sanctionsCleared)}</span></div>
+          <div class="text-[10.5px] text-slate-200">• Statutory Tier Valid: <span class="text-emerald-300">${String(z.publicSignals.amountTierValid)}</span></div>
+        </div>
+        <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
+          <div class="text-[10px] text-violet-300 font-semibold">SHIELDED PRIVATE WITNESS (NEVER EXPOSED)</div>
+          ${z.redactedPiiFields
+            .map(
+              (field) =>
+                `<div class="text-[10.5px] text-slate-400">• ${escapeHtml(field)}: <span class="text-rose-300">[REDACTED]</span></div>`,
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button type="button" id="btn-run-zkp-verify" class="px-4 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200 text-xs font-bold">
+          Verify Proof Mathematically
+        </button>
+        <span class="text-[10.5px] text-slate-400">Runs server-side Groth16 commitment &amp; pairing check</span>
+      </div>
+      <div id="zkp-verify-output" class="hidden rounded-lg bg-slate-950 border border-emerald-500/40 p-3 space-y-1.5 text-[10.5px]"></div>
+    `;
+
+    this.zkpModalBodyEl.querySelector('#btn-run-zkp-verify')?.addEventListener('click', async () => {
+      const outEl = this.zkpModalBodyEl.querySelector('#zkp-verify-output');
+      if (!outEl) return;
+      outEl.classList.remove('hidden');
+      outEl.innerHTML = `<span class="text-cyan-300">Verifying BN254 Groth16 commitment &amp; pairing constraints...</span>`;
+      try {
+        const res = await fetch('/api/zkp/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ snowflakeId: this.zkpModalTxId }),
+        });
+        const data = (await res.json()) as { verification?: ZkpVerificationResult; error?: string };
+        if (!res.ok || !data.verification) {
+          outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Verification failed')}</span>`;
+          return;
+        }
+        const v = data.verification;
+        outEl.innerHTML = `
+          <div class="font-bold ${v.valid ? 'text-emerald-300' : 'text-amber-300'}">
+            ${v.valid ? 'MATHEMATICAL PROOF VALID' : 'PROOF CONSTRAINT FLAGGED'} · ${v.elapsedMs} ms · PII Exposed: ${String(v.piiExposed)}
+          </div>
+          ${v.checks
+            .map(
+              (c) => `
+              <div class="flex items-start gap-1.5 text-slate-200">
+                <span class="${c.passed ? 'text-emerald-400' : 'text-rose-400'} font-bold">${c.passed ? '✓' : '✕'}</span>
+                <span><strong class="text-slate-100">${escapeHtml(c.label)}:</strong> ${escapeHtml(c.detail)}</span>
+              </div>
+            `,
+            )
+            .join('')}
+        `;
+      } catch (err) {
+        outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`;
+      }
+    });
   }
 
   private sync3DArena(): void {
@@ -1276,6 +2148,8 @@ class AegisCommandCenter {
       kafkaLag: t.kafkaLag,
       activePublishedRules: t.activePublishedRules,
       shards: this.dashboard.hashRing,
+      networkPartitionActive: Boolean(this.dashboard.raftQuorum?.partitionActive || t.networkPartitionActive),
+      partitionedShardIds: this.dashboard.raftQuorum?.partitionedShardIds ?? t.partitionedShardIds ?? [],
     });
   }
 
@@ -1302,6 +2176,8 @@ class AegisCommandCenter {
           payload?: DashboardState;
           telemetry?: TelemetrySnapshot;
           latestTransaction?: TransactionEvent;
+          latestIso8583?: Iso8583WirePair;
+          raftQuorum?: RaftQuorumState;
           latestKafka?: KafkaEventRecord;
           latestDossier?: ChargebackDossier;
           latestTimeTravelFrame?: TimeTravelFrame | null;
@@ -1327,6 +2203,15 @@ class AegisCommandCenter {
               msg.latestTransaction,
               ...this.dashboard.transactions.slice(0, 29),
             ];
+          }
+          if (msg.latestIso8583) {
+            this.dashboard.iso8583Frames = [
+              msg.latestIso8583,
+              ...(this.dashboard.iso8583Frames ?? []).slice(0, 14),
+            ];
+          }
+          if (msg.raftQuorum) {
+            this.dashboard.raftQuorum = msg.raftQuorum;
           }
           if (msg.latestKafka) {
             this.dashboard.kafkaEvents = [
@@ -1494,11 +2379,13 @@ class AegisCommandCenter {
     const sel3d = this.selected3DEntity;
 
     if (sel3d && sel3d.kind === 'SHARD') {
-      const statusBadge = !sel3d.shard.healthy
-        ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-rose-500/20 text-rose-300 border border-rose-500/45">FAILOVER DOWN</span>'
-        : sel3d.compromised
-          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-rose-500/20 text-rose-300 border border-rose-500/45">SCC RING TRAFFIC</span>'
-          : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">HEALTHY</span>';
+      const statusBadge = sel3d.partitionedMinority
+        ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-rose-500/25 text-rose-200 border border-rose-400/70">MINORITY HALTED</span>'
+        : !sel3d.shard.healthy
+          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-rose-500/20 text-rose-300 border border-rose-500/45">FAILOVER DOWN</span>'
+          : sel3d.compromised
+            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-rose-500/20 text-rose-300 border border-rose-500/45">SCC RING TRAFFIC</span>'
+            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">HEALTHY</span>';
 
       nodeSlot.innerHTML = `
         <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">3D SHARD TOWER METRICS</div>
@@ -1612,26 +2499,59 @@ class AegisCommandCenter {
       })
       .join('');
 
+    const crossBorderTx =
+      latestTx.zkpAttestation
+        ? latestTx
+        : this.dashboard?.transactions.find((t) => Boolean(t.zkpAttestation));
+    const zkpBadgeHtml = crossBorderTx?.zkpAttestation
+      ? `
+        <button type="button" id="btn-inspector-zkp" data-zkp-tx="${escapeHtml(crossBorderTx.snowflakeId)}" class="w-full text-left px-2.5 py-1.5 rounded-lg bg-emerald-950/45 hover:bg-emerald-950/75 border border-emerald-400/50 transition-colors font-mono-num">
+          <div class="flex items-center justify-between gap-1.5 text-[10.5px]">
+            <span class="text-emerald-300 font-bold">ZK-KYC Verified</span>
+            <span class="text-cyan-300">${escapeHtml(crossBorderTx.zkpAttestation.publicSignals.originCountry)} → ${escapeHtml(crossBorderTx.zkpAttestation.publicSignals.destinationCountry)}</span>
+          </div>
+          <div class="text-[9.5px] text-slate-400 truncate mt-0.5">
+            zk-SNARK ${escapeHtml(crossBorderTx.zkpAttestation.proofHash.slice(0, 22))}… · Inspect Proof (0 PII)
+          </div>
+        </button>
+      `
+      : '';
+
     mlSlot.innerHTML = `
       <div class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-mono-num text-slate-400">LATEST ML & SHAP ENSEMBLE</span>
+          <span class="text-[11px] font-mono-num text-slate-400">LATEST ML &amp; SHAP ENSEMBLE</span>
           <span class="font-mono-num text-[11px] text-cyan-300">${(latestTx.risk.ensembleRiskScore * 100).toFixed(1)}%</span>
         </div>
         <div class="font-mono-num text-[11px] text-slate-300">
           ${escapeHtml(latestTx.cardholderId)} → ${escapeHtml(latestTx.merchantId)} ($${(latestTx.amountCents / 100).toFixed(2)})
         </div>
+        ${zkpBadgeHtml}
         <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[10px] text-slate-400">
           <div>IsoForest: <span class="text-slate-200">${latestTx.risk.isolationForestScore.toFixed(2)}</span></div>
           <div>XGBoost: <span class="text-slate-200">${latestTx.risk.xgboostScore.toFixed(2)}</span></div>
         </div>
         <div class="space-y-1.5 pt-1">${shapHtml}</div>
-        <button type="button" id="btn-inspector-triage" class="w-full mt-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/45 text-violet-200 text-xs font-semibold">
-          Run Agentic Triage in War Room
-        </button>
+        <div class="flex gap-1.5 pt-1">
+          <button type="button" id="btn-inspector-triage" class="flex-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/45 text-violet-200 text-xs font-semibold">
+            Dispute Desk
+          </button>
+          <button type="button" id="btn-inspector-iso" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 font-mono-num text-[11px] font-semibold">
+            ISO 8583
+          </button>
+        </div>
       </div>
     `;
 
+    mlSlot.querySelector('#btn-inspector-zkp')?.addEventListener('click', () => {
+      if (crossBorderTx) this.openZkpModal(crossBorderTx.snowflakeId);
+    });
+    mlSlot.querySelector('#btn-inspector-iso')?.addEventListener('click', () => {
+      this.isoSelectedTxId = latestTx.snowflakeId;
+      this.isoDrawerOpen = true;
+      this.isoDrawerEl.classList.remove('hidden');
+      this.renderIsoWireDrawer();
+    });
     mlSlot.querySelector('#btn-inspector-triage')?.addEventListener('click', async () => {
       this.switchTab('warroom');
       await this.warRoomView.runTriage(latestTx.snowflakeId);

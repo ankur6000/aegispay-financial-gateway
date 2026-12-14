@@ -59,6 +59,87 @@ export interface MlScoreResult {
   geoVelocityKmh: number;
 }
 
+export interface Iso8583DecodedField {
+  de: number;
+  name: string;
+  format: string;
+  rawValue: string;
+  decoded: string;
+}
+
+export interface Iso8583Frame {
+  mti: '0200' | '0210';
+  mtiDescription: string;
+  primaryBitmapHex: string;
+  secondaryBitmapHex: string;
+  activeBits: number[];
+  rawHex: string;
+  byteLength: number;
+  hexDump: Array<{ offset: string; hex: string; ascii: string }>;
+  fields: Iso8583DecodedField[];
+}
+
+export interface Iso8583WirePair {
+  snowflakeId: string;
+  timestamp: number;
+  cardholderId: string;
+  merchantId: string;
+  status: TransactionEvent['status'];
+  crossBorder: boolean;
+  request0200: Iso8583Frame;
+  response0210: Iso8583Frame;
+  jsonPayload: Record<string, unknown>;
+}
+
+export interface ZkpAttestation {
+  scheme: string;
+  circuitId: string;
+  verifierKeyId: string;
+  proofHash: string;
+  commitment: string;
+  nullifierHash: string;
+  publicSignals: {
+    jurisdictionPassed: boolean;
+    sanctionsCleared: boolean;
+    amountTierValid: boolean;
+    originCountry: string;
+    destinationCountry: string;
+    regulatoryFramework: string;
+  };
+  proofPoints: {
+    pi_a: string;
+    pi_b: string;
+    pi_c: string;
+  };
+  redactedPiiFields: string[];
+  verified: boolean;
+  verificationTimeMs: number;
+  attestedAt: number;
+}
+
+export interface ZkpVerificationResult {
+  valid: boolean;
+  proofBindingOk: boolean;
+  pairingCheckOk: boolean;
+  complianceOk: boolean;
+  nullifierWellFormed: boolean;
+  piiExposed: boolean;
+  elapsedMs: number;
+  checks: Array<{ label: string; passed: boolean; detail: string }>;
+}
+
+export interface RaftQuorumState {
+  partitionActive: boolean;
+  partitionedShardIds: string[];
+  majorityCount: number;
+  minorityCount: number;
+  totalNodes: number;
+  quorumMaintained: boolean;
+  term: number;
+  leaderShard: string;
+  minorityWritesHaltedCount: number;
+}
+
 export interface TransactionEvent {
   snowflakeId: string;
   idempotencyKey: string;
@@ -70,16 +151,26 @@ export interface TransactionEvent {
   currency: string;
   mcc: string;
   country: string;
+  destinationCountry?: string;
+  crossBorder?: boolean;
   lat: number;
   lng: number;
   shardId: number;
   shardNode: string;
   latencyMs: number;
-  status: 'SETTLED' | 'CHALLENGE_3DS' | 'ESCROW_HOLD' | 'BLOCKED' | 'IDEMPOTENT_REPLAY';
+  status:
+    | 'SETTLED'
+    | 'CHALLENGE_3DS'
+    | 'ESCROW_HOLD'
+    | 'BLOCKED'
+    | 'IDEMPOTENT_REPLAY'
+    | 'PARTITION_HALTED';
   risk: MlScoreResult;
   inFraudRing: boolean;
   reasonCode: string;
   timestamp: number;
+  iso8583?: Iso8583WirePair;
+  zkpAttestation?: ZkpAttestation | null;
 }
 
 export interface AgentStepTrace {
@@ -139,6 +230,8 @@ export interface TelemetrySnapshot {
   kafkaLag: number;
   rateLimitedCount: number;
   replicaFailoverActive: boolean;
+  networkPartitionActive?: boolean;
+  partitionedShardIds?: string[];
   totalDebitsCents: number;
   totalCreditsCents: number;
   ledgerBalanced: boolean;

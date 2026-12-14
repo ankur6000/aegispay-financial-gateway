@@ -16,6 +16,8 @@ export interface Arena3DTelemetryInput {
   kafkaLag: number;
   activePublishedRules: number;
   shards: HashRingNode[];
+  networkPartitionActive?: boolean;
+  partitionedShardIds?: string[];
 }
 
 export type Arena3DSelection =
@@ -39,6 +41,7 @@ export type Arena3DSelection =
       p99Ms: number;
       loadPct: number;
       compromised: boolean;
+      partitionedMinority?: boolean;
     };
 
 interface ShardTowerRig {
@@ -169,6 +172,9 @@ export class VaultArena3D {
   private ringGlowDiscMat!: THREE.MeshBasicMaterial;
   private shardRigs: ShardTowerRig[] = [];
   private interactiveHitboxes: THREE.Object3D[] = [];
+  private partitionFirewallGroup = new THREE.Group();
+  private firewallWallMats: THREE.MeshBasicMaterial[] = [];
+  private firewallBeaconMats: THREE.MeshStandardMaterial[] = [];
 
   private settledInstanced!: THREE.InstancedMesh;
   private fraudInstanced!: THREE.InstancedMesh;
@@ -188,6 +194,8 @@ export class VaultArena3D {
 
   private commitPulse = 0.65;
   private sccAlertActive = false;
+  private partitionActive = false;
+  private partitionedIndices = new Set<number>();
   private lastTxDebits = 0;
 
   private visible = false;
@@ -255,6 +263,7 @@ export class VaultArena3D {
     this.buildCyberGridFloor();
     this.buildCentralVaultCore();
     this.buildHashRingAndShardTowers();
+    this.buildPartitionFirewallBarriers();
     this.buildPacketStreams();
     this.bindInteractions();
     this.resize();
@@ -873,14 +882,18 @@ export class VaultArena3D {
         .toUpperCase()
         .padStart(8, '0');
       const compromised = this.sccAlertActive && (idx === 0 || idx === 2 || idx === 4);
-      const activeConnections = shard.healthy
+      const partitionedMinority = this.partitionActive && this.partitionedIndices.has(idx);
+      const activeConnections = shard.healthy && !partitionedMinority
         ? Math.round(140 + share * t.tps * 0.72 + (compromised ? 88 : 0))
         : 0;
-      const shardKafkaLag = shard.healthy
+      const shardKafkaLag = shard.healthy && !partitionedMinority
         ? Math.max(0, Math.round(t.kafkaLag * (0.6 + share * 2.2) + (compromised ? 18 : 0)))
         : Math.round(t.kafkaLag + 96);
       const shardP99 = Number(
-        (shard.healthy ? t.p99Ms * (0.85 + share * 1.4) + (compromised ? 14.2 : 0) : 245.0).toFixed(1),
+        (shard.healthy && !partitionedMinority
+          ? t.p99Ms * (0.85 + share * 1.4) + (compromised ? 14.2 : 0)
+          : 245.0
+        ).toFixed(1),
       );
 
       return {
@@ -892,6 +905,7 @@ export class VaultArena3D {
         p99Ms: shardP99,
         loadPct: Number(Math.min(99, share * 100 * 3.1).toFixed(1)),
         compromised,
+        partitionedMinority,
       };
     }
     return null;
@@ -901,9 +915,163 @@ export class VaultArena3D {
     this.onInspect(this.buildSelectionPayload());
   }
 
+  private buildPartitionFirewallBarriers(): void {
+    // Procedural crimson laser grid texture for Split-Brain firewall curtains
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Horizontal laser scanlines
+    ctx.strokeStyle = 'rgba(255, 68, 88, 0.85)';
+    ctx.lineWidth = 2;
+    for (let y = 16; y < 256; y += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(256, y);
+      ctx.stroke();
+    }
+    // Diagonal warning chevrons
+    ctx.strokeStyle = 'rgba(255, 130, 130, 0.45)';
+    ctx.lineWidth = 3;
+    for (let x = -256; x < 512; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 256, 256);
+      ctx.stroke();
+    }
+    const wallTex = new THREE.CanvasTexture(c);
+    wallTex.colorSpace = THREE.SRGBColorSpace;
+    wallTex.wrapS = THREE.RepeatWrapping;
+    wallTex.wrapT = THREE.RepeatWrapping;
+
+    const pylonMat = new THREE.MeshStandardMaterial({
+      color: '#1A1F2B',
+      metalness: 0.85,
+      roughness: 0.25,
+    });
+    const makeBarrierSegment = (
+      x1: number,
+      z1: number,
+      x2: number,
+      z2: number,
+      height = 2.45,
+    ) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const length = Math.hypot(dx, dz);
+      const midX = (x1 + x2) / 2;
+      const midZ = (z1 + z2) / 2;
+      const angleY = -Math.atan2(dz, dx);
+
+      const wallMat = new THREE.MeshBasicMaterial({
+        map: wallTex,
+        color: '#FF3B4E',
+        transparent: true,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.firewallWallMats.push(wallMat);
+
+      const wallMesh = new THREE.Mesh(new THREE.PlaneGeometry(length, height), wallMat);
+      wallMesh.position.set(midX, height / 2 + 0.08, midZ);
+      wallMesh.rotation.y = angleY;
+      this.partitionFirewallGroup.add(wallMesh);
+
+      // Top & bottom crimson laser rail beams
+      const railGeo = new THREE.BoxGeometry(length, 0.055, 0.055);
+      const railMat = new THREE.MeshStandardMaterial({
+        color: '#EF4444',
+        emissive: '#EF4444',
+        emissiveIntensity: 2.2,
+        roughness: 0.2,
+      });
+      this.firewallBeaconMats.push(railMat);
+      const topRail = new THREE.Mesh(railGeo, railMat);
+      topRail.position.set(midX, height + 0.08, midZ);
+      topRail.rotation.y = angleY;
+      const botRail = new THREE.Mesh(railGeo, railMat);
+      botRail.position.set(midX, 0.11, midZ);
+      botRail.rotation.y = angleY;
+      this.partitionFirewallGroup.add(topRail, botRail);
+
+      // Endpoint armored stanchions
+      for (const [px, pz] of [
+        [x1, z1],
+        [x2, z2],
+      ]) {
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.12, height + 0.18, 8), pylonMat);
+        pylon.position.set(px, (height + 0.18) / 2, pz);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), railMat);
+        cap.position.set(px, height + 0.22, pz);
+        this.partitionFirewallGroup.add(pylon, cap);
+      }
+    };
+
+    // Shards S4 (angle 150°) and S5 (angle 210°) occupy the left/upper-left arc:
+    // Slice cleanly between S3-S4 (angle 120° = 2π/3) and S5-S0 (angle -120° / 240° -> wait: S0=-90°, S3=90°, S4=150°, S5=210°)
+    // Mid-angle S3(90°) to S4(150°) is 120°; mid-angle S5(210°) to S0(270°) is 240°.
+    const cutAngle1 = (120 * Math.PI) / 180;
+    const cutAngle2 = (240 * Math.PI) / 180;
+    const innerR = 1.68;
+    const outerR = this.ringRadius + 1.15;
+
+    // 1. Two radial firewall walls severing the ring on both sides of [S4, S5]
+    makeBarrierSegment(
+      Math.cos(cutAngle1) * innerR,
+      Math.sin(cutAngle1) * innerR,
+      Math.cos(cutAngle1) * outerR,
+      Math.sin(cutAngle1) * outerR,
+      2.5,
+    );
+    makeBarrierSegment(
+      Math.cos(cutAngle2) * innerR,
+      Math.sin(cutAngle2) * innerR,
+      Math.cos(cutAngle2) * outerR,
+      Math.sin(cutAngle2) * outerR,
+      2.5,
+    );
+
+    // 2. Inner curved/chord firewall curtain blocking conduits from S4 & S5 into the Central ACID Vault
+    const midInnerAngle = Math.PI; // 180° directly between S4(150°) and S5(210°)
+    makeBarrierSegment(
+      Math.cos(cutAngle1) * innerR,
+      Math.sin(cutAngle1) * innerR,
+      Math.cos(midInnerAngle) * (innerR + 0.2),
+      Math.sin(midInnerAngle) * (innerR + 0.2),
+      2.5,
+    );
+    makeBarrierSegment(
+      Math.cos(midInnerAngle) * (innerR + 0.2),
+      Math.sin(midInnerAngle) * (innerR + 0.2),
+      Math.cos(cutAngle2) * innerR,
+      Math.sin(cutAngle2) * innerR,
+      2.5,
+    );
+
+    this.partitionFirewallGroup.visible = false;
+    this.scene.add(this.partitionFirewallGroup);
+  }
+
   updateFromTelemetry(data: Arena3DTelemetryInput): void {
     this.latestTelemetry = data;
     this.sccAlertActive = data.sccRings > 0 || data.scenario === 'COLLUSION_FRAUD_RING';
+    this.partitionActive = Boolean(data.networkPartitionActive);
+    this.partitionedIndices.clear();
+    if (this.partitionActive) {
+      const partIds = data.partitionedShardIds ?? ['shard-pg-05', 'shard-pg-06'];
+      data.shards.forEach((s, idx) => {
+        if (partIds.includes(s.id)) this.partitionedIndices.add(idx);
+      });
+      if (this.partitionedIndices.size === 0) {
+        this.partitionedIndices.add(4);
+        this.partitionedIndices.add(5);
+      }
+    }
+    this.partitionFirewallGroup.visible = this.partitionActive;
 
     // Pulse vertical commit light beams whenever double-entry ledger debits advance
     if (data.totalDebitsCents !== this.lastTxDebits) {
@@ -916,19 +1084,20 @@ export class VaultArena3D {
       const rig = this.shardRigs[i];
       const shard = data.shards[i];
       const healthy = shard ? shard.healthy : true;
+      const isMinority = this.partitionActive && this.partitionedIndices.has(i);
       const compromised = this.sccAlertActive && (i === 0 || i === 2 || i === 4);
 
-      if (!healthy) {
+      if (isMinority || !healthy) {
         rig.statusVisorMat.color.copy(COLOR_CRIMSON);
         rig.statusVisorMat.emissive.copy(COLOR_CRIMSON);
-        rig.statusVisorMat.emissiveIntensity = 1.8;
+        rig.statusVisorMat.emissiveIntensity = isMinority ? 2.4 : 1.8;
         rig.beaconMat.color.copy(COLOR_CRIMSON);
         rig.beaconMat.emissive.copy(COLOR_CRIMSON);
-        rig.bladeStripMat.color.copy(COLOR_AMBER);
-        rig.bladeStripMat.emissive.copy(COLOR_AMBER);
+        rig.bladeStripMat.color.copy(isMinority ? COLOR_CRIMSON : COLOR_AMBER);
+        rig.bladeStripMat.emissive.copy(isMinority ? COLOR_CRIMSON : COLOR_AMBER);
         rig.conduitMat.color.copy(COLOR_CRIMSON);
         rig.conduitMat.emissive.copy(COLOR_CRIMSON);
-        rig.conduitMat.emissiveIntensity = 0.6;
+        rig.conduitMat.emissiveIntensity = isMinority ? 0.35 : 0.6;
       } else if (compromised) {
         rig.statusVisorMat.color.copy(COLOR_CRIMSON);
         rig.statusVisorMat.emissive.copy(COLOR_CRIMSON);
@@ -1109,6 +1278,18 @@ export class VaultArena3D {
       rig.haloMesh.scale.set(s, s, 1);
     }
 
+    // 3b. Animate Split-Brain Red Firewall Barriers when active
+    if (this.partitionActive) {
+      const barrierPulse = 0.48 + Math.sin(t * 6.5) * 0.22;
+      for (const m of this.firewallWallMats) {
+        m.opacity = barrierPulse;
+      }
+      const railIntensity = 1.65 + Math.sin(t * 8.0) * 0.75;
+      for (const bm of this.firewallBeaconMats) {
+        bm.emissiveIntensity = railIntensity;
+      }
+    }
+
     // 4. Update streaming Cyan SETTLED transaction cubes (InstancedMesh)
     const tpsScale = this.latestTelemetry
       ? Math.max(0.75, Math.min(2.4, this.latestTelemetry.tps / 550))
@@ -1117,6 +1298,9 @@ export class VaultArena3D {
     for (let i = 0; i < this.settledMotions.length; i++) {
       const m = this.settledMotions[i];
       m.phase = (m.phase + dt * m.speed * tpsScale) % 1;
+      const isHaltedMinorityConduit =
+        this.partitionActive && m.mode === 'conduit' && this.partitionedIndices.has(m.shardIdx);
+
       if (m.mode === 'ring') {
         const theta = m.phase * Math.PI * 2;
         const r = this.ringRadius + m.laneOffset;
@@ -1128,8 +1312,12 @@ export class VaultArena3D {
       } else {
         // Stream from shard tower along glowing fiber-optic conduit into the Central Vault
         const towerAngle = (m.shardIdx / 6) * Math.PI * 2 - Math.PI / 2;
-        const radial = THREE.MathUtils.lerp(this.ringRadius - 0.45, 0.95, m.phase);
-        const arcY = 0.16 + Math.sin(m.phase * Math.PI) * 0.58;
+        const radial = isHaltedMinorityConduit
+          ? this.ringRadius - 0.55 // Halted outside the red firewall barrier
+          : THREE.MathUtils.lerp(this.ringRadius - 0.45, 0.95, m.phase);
+        const arcY = isHaltedMinorityConduit
+          ? 0.22
+          : 0.16 + Math.sin(m.phase * Math.PI) * 0.58;
         this.tmpVec.set(
           Math.cos(towerAngle) * radial,
           arcY,
@@ -1138,7 +1326,7 @@ export class VaultArena3D {
       }
       this.dummyObj.position.copy(this.tmpVec);
       this.dummyObj.rotation.set(t * 2.2 + i, t * 1.8 + i, 0);
-      this.dummyObj.scale.setScalar(1);
+      this.dummyObj.scale.setScalar(isHaltedMinorityConduit ? 0.001 : 1);
       this.dummyObj.updateMatrix();
       this.settledInstanced.setMatrixAt(i, this.dummyObj.matrix);
     }
