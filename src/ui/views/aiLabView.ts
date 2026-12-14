@@ -1,4 +1,8 @@
 import { inferDocumentMimeType, safeFetchJson } from '../../lib/safeFetch.ts';
+import {
+  buildLocalDocumentAnalysis,
+  extractDocumentInBrowser,
+} from '../../lib/clientDocumentExtractor.ts';
 
 function escapeHtml(text: string): string {
   return text
@@ -223,38 +227,64 @@ export class AiLabView {
       outEl.innerHTML = `<span class="text-amber-300">Select a file first (.pdf, .txt, .csv, .docx, .xlsx, .pptx).</span>`;
       return;
     }
-    if (file.size > 30 * 1024 * 1024) {
-      outEl.innerHTML = `<span class="text-rose-400">File is larger than 30 MB. Please choose a smaller document.</span>`;
+    if (file.size > 50 * 1024 * 1024) {
+      outEl.innerHTML = `<span class="text-rose-400">File is larger than 50 MB. Please choose a smaller document.</span>`;
       return;
     }
     outEl.textContent = `Reading ${file.name}...`;
+    const mimeType = inferDocumentMimeType(file);
     try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const raw = String(reader.result ?? '');
-          resolve(raw.includes(',') ? raw.split(',')[1] : raw);
-        };
-        reader.onerror = () => reject(reader.error ?? new Error('Unable to read selected file.'));
-        reader.readAsDataURL(file);
-      });
+      // 1. Extract readable text & metadata directly in the browser (handles FlateDecode PDFs & Office XML)
+      const extracted = await extractDocumentInBrowser(file, mimeType, 12000);
+
+      // 2. Include raw base64 ONLY for compact visual receipts/images/small PDFs (<= 1.2 MB)
+      //    Large PDFs (like 60-page manuals) send only the compact <25 KB extracted text payload
+      //    so they never trip reverse-proxy payload caps or timeout HTML pages.
+      let base64Data: string | undefined;
+      const shouldAttachRawBinary =
+        file.size <= 1_200_000 &&
+        (mimeType.startsWith('image/') ||
+          (mimeType === 'application/pdf' && extracted.extractedText.length < 400));
+
+      if (shouldAttachRawBinary) {
+        base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const raw = String(reader.result ?? '');
+            resolve(raw.includes(',') ? raw.split(',')[1] : raw);
+          };
+          reader.onerror = () => reject(reader.error ?? new Error('Unable to read selected file.'));
+          reader.readAsDataURL(file);
+        });
+      }
 
       const { ok, data } = await safeFetchJson<{ analysis?: string }>('/api/ai/analyze-doc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          base64Data,
-          mimeType: inferDocumentMimeType(file),
           fileName: file.name,
+          mimeType,
+          fileSizeBytes: extracted.fileSizeBytes,
+          pageCount: extracted.pageCount,
+          extractedText: extracted.extractedText || `Uploaded document: ${file.name}`,
+          ...(base64Data ? { base64Data } : {}),
         }),
       });
-      if (!ok) {
-        outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Document reading failed')}</span>`;
+
+      if (ok && data.analysis && data.analysis.trim().length > 0) {
+        outEl.innerHTML = formatRichAiText(data.analysis);
         return;
       }
-      outEl.innerHTML = formatRichAiText(data.analysis || 'No findings returned.');
-    } catch (err) {
-      outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`;
+
+      // 3. Seamless local fallback if static/proxy environment returns HTML or server is unreachable
+      outEl.innerHTML = formatRichAiText(buildLocalDocumentAnalysis(extracted));
+    } catch {
+      try {
+        const extracted = await extractDocumentInBrowser(file, mimeType, 12000);
+        outEl.innerHTML = formatRichAiText(buildLocalDocumentAnalysis(extracted));
+      } catch (err) {
+        outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`;
+      }
     }
   }
 

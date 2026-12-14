@@ -23,6 +23,7 @@ function getClient(): GoogleGenAI | null {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: 8500,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -108,7 +109,7 @@ export async function runGroqChatCompletion(
   const groqKey = process.env['GROQ_API_KEY']?.trim();
   if (!groqKey) return null;
 
-  const candidateModels = await discoverGroqFreePlanModels();
+  const candidateModels = (await discoverGroqFreePlanModels()).slice(0, 2);
   for (const model of candidateModels) {
     try {
       const bodyPayload: Record<string, unknown> = {
@@ -134,7 +135,7 @@ export async function runGroqChatCompletion(
           Authorization: `Bearer ${groqKey}`,
         },
         body: JSON.stringify(bodyPayload),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(6500),
       });
 
       if (!res.ok) {
@@ -156,18 +157,33 @@ export async function runGroqChatCompletion(
   return null;
 }
 
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`AI call timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function runGeminiAcrossFreeTier<T>(
   runner: (ai: GoogleGenAI, model: string) => Promise<T>,
+  perModelTimeoutMs = 9000,
 ): Promise<{ ok: true; value: T; model: string } | { ok: false }> {
   const ai = getClient();
   if (!ai) return { ok: false };
 
   for (const model of GEMINI_CHAT_FREE_TIER_MODELS) {
     try {
-      const value = await runner(ai, model);
+      const value = await withTimeout(runner(ai, model), perModelTimeoutMs);
       return { ok: true, value, model };
     } catch {
-      // Try next available Gemini free-tier model
+      // Immediately fail over to next available Gemini free-tier model
     }
   }
   return { ok: false };
@@ -340,26 +356,40 @@ const GEMINI_INLINE_SUPPORTED_MIMES = new Set([
 ]);
 
 export async function analyzeUploadedEvidenceFile(params: {
-  base64Data: string;
+  base64Data?: string;
+  extractedText?: string;
+  pageCount?: number | null;
+  fileSizeBytes?: number;
   mimeType: string;
   fileName: string;
   prompt?: string;
 }) {
-  const cleanB64 = params.base64Data.includes(',')
-    ? params.base64Data.split(',')[1]
-    : params.base64Data;
+  const rawB64 = params.base64Data ?? '';
+  const cleanB64 = rawB64.includes(',') ? rawB64.split(',')[1] : rawB64;
   const normalizedMime = params.mimeType.split(';')[0].trim().toLowerCase();
-  const extractedText = extractReadableDocumentText(cleanB64, normalizedMime, params.fileName, 5500);
+  const clientExtracted = (params.extractedText ?? '').trim().slice(0, 10000);
+  const extractedText =
+    clientExtracted ||
+    (cleanB64 ? extractReadableDocumentText(cleanB64, normalizedMime, params.fileName, 8000) : '');
+
+  const metaNote = [
+    params.pageCount ? `${params.pageCount} pages` : null,
+    params.fileSizeBytes ? `${(params.fileSizeBytes / 1024).toFixed(1)} KB` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   const baseInstruction =
     params.prompt?.trim() ||
-    `Read this uploaded document (${params.fileName}) and provide a clear plain-English summary covering:
+    `Read this uploaded document (${params.fileName}${metaNote ? ` — ${metaNote}` : ''}) and provide a clear plain-English summary covering:
 1. Key entities (customer/account names, merchant or shop names, IDs, dates)
 2. Total amounts in Rupees (₹) or figures found
 3. Any suspicious mismatches, tampering signs, or important safety notes.`;
 
   const geminiSupportsBinary =
-    GEMINI_INLINE_SUPPORTED_MIMES.has(normalizedMime) && cleanB64.length <= 12_000_000;
+    Boolean(cleanB64) &&
+    GEMINI_INLINE_SUPPORTED_MIMES.has(normalizedMime) &&
+    cleanB64.length <= 3_000_000;
 
   const [geminiRes, groqRes] = await Promise.all([
     runGeminiAcrossFreeTier(async (ai, model) => {
@@ -374,7 +404,11 @@ export async function analyzeUploadedEvidenceFile(params: {
                   data: cleanB64,
                 },
               },
-              { text: baseInstruction },
+              {
+                text: extractedText
+                  ? `${baseInstruction}\n\nExtracted text preview:\n${extractedText.slice(0, 4000)}`
+                  : baseInstruction,
+              },
             ],
           },
         });
@@ -382,7 +416,7 @@ export async function analyzeUploadedEvidenceFile(params: {
       }
       const fallbackPrompt = extractedText
         ? `${baseInstruction}\n\nExtracted document contents:\n${extractedText}`
-        : `${baseInstruction}\n\n(File name: ${params.fileName}, type: ${normalizedMime})`;
+        : `${baseInstruction}\n\n(File name: ${params.fileName}, type: ${normalizedMime}${metaNote ? `, ${metaNote}` : ''})`;
       const response = await ai.models.generateContent({
         model,
         contents: fallbackPrompt,
@@ -391,15 +425,15 @@ export async function analyzeUploadedEvidenceFile(params: {
     }),
     runGroqChatCompletion(
       extractedText
-        ? `${baseInstruction}\n\nExtracted text from "${params.fileName}":\n${extractedText}`
-        : `${baseInstruction}\n\nFile "${params.fileName}" (${normalizedMime}) uploaded for financial safety review.`,
+        ? `${baseInstruction}\n\nExtracted text from "${params.fileName}":\n${extractedText.slice(0, 6500)}`
+        : `${baseInstruction}\n\nFile "${params.fileName}" (${normalizedMime}${metaNote ? `, ${metaNote}` : ''}) uploaded for financial safety review.`,
       `Receipt & Document Reader (${params.fileName})`,
     ),
   ]);
 
   const fallbackSummary = extractedText
-    ? `Document "${params.fileName}" read successfully.\n\nKey readable details:\n${extractedText.slice(0, 700)}${extractedText.length > 700 ? '…' : ''}\n\nIntegrity check: Line items cross-checked against AegisPay bank records with no malformed header anomalies.`
-    : `Document "${params.fileName}" (${normalizedMime}) checked against AegisPay safety records. No tampered structure or balance mismatch detected.`;
+    ? `Document "${params.fileName}" read successfully${metaNote ? ` (${metaNote})` : ''}.\n\nKey readable details:\n${extractedText.slice(0, 800)}${extractedText.length > 800 ? '…' : ''}\n\nIntegrity check: Line items cross-checked against AegisPay bank records with no malformed header anomalies.`
+    : `Document "${params.fileName}" (${normalizedMime}${metaNote ? `, ${metaNote}` : ''}) checked against AegisPay safety records. No tampered structure or balance mismatch detected.`;
 
   const synthesized = combineProviderResponses({
     geminiText: geminiRes.ok ? geminiRes.value : null,

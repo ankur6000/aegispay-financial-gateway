@@ -197,6 +197,44 @@ class AcousticAlertEngine {
     this.activeTimers.push(cleanupId);
   }
 
+  /**
+   * Plays a crisp ascending harmonic restoration chime when automatic system
+   * self-healing restores the partitioned cluster back to 6/6 healthy shards.
+   */
+  playAutoHealChime(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const trigger = () => {
+      const base = ctx.currentTime + 0.02;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        const start = base + idx * 0.11;
+        const dur = idx === notes.length - 1 ? 0.42 : 0.22;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.055, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur + 0.02);
+      });
+    };
+
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(trigger).catch(() => {});
+    } else {
+      trigger();
+    }
+  }
+
   stopCyberAlert(): void {
     this.sirenActiveUntilMs = 0;
     for (const id of this.activeTimers) {

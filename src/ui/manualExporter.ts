@@ -228,7 +228,8 @@ function addPptChrome(
     color: p.muted,
   });
 
-  slide.addText(`${slideData.section.toUpperCase()}  ·  ${String(slideData.page).padStart(2, '0')} / 30`, {
+  const totalSlides = MANUAL_SLIDES.length;
+  slide.addText(`${slideData.section.toUpperCase()}  ·  ${String(slideData.page).padStart(2, '0')} / ${totalSlides}`, {
     x: 9.0,
     y: 0.24,
     w: 3.73,
@@ -280,7 +281,7 @@ function addPptChrome(
     color: p.gold,
   });
 
-  slide.addText(`Page ${String(slideData.page).padStart(2, '0')} of 30`, {
+  slide.addText(`Page ${String(slideData.page).padStart(2, '0')} of ${totalSlides}`, {
     x: 9.8,
     y: 7.03,
     w: 2.933,
@@ -292,7 +293,7 @@ function addPptChrome(
   });
 
   // Thin progress indicator at very bottom edge
-  const progW = (13.333 * slideData.page) / 30;
+  const progW = (13.333 * slideData.page) / totalSlides;
   slide.addShape(pptx.ShapeType.rect, {
     x: 0,
     y: 7.44,
@@ -605,14 +606,15 @@ export async function exportUserManualPptx(
   onProgress?: (label: string) => void,
 ): Promise<{ filename: string; slideCount: number }> {
   const p = PPT_THEMES[theme];
-  onProgress?.(`Building 30-slide ${theme === 'ivory' ? 'Light Theme' : 'Dark Theme'} PowerPoint...`);
+  const totalSlides = MANUAL_SLIDES.length;
+  onProgress?.(`Building ${totalSlides}-slide ${theme === 'ivory' ? 'Light Theme' : 'Dark Theme'} PowerPoint...`);
 
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE'; // 13.333 x 7.5 in
   pptx.author = 'Ankur Upadhyay';
   pptx.company = 'AegisPay';
-  pptx.subject = 'AegisPay Executive 30-Slide System Architecture & User Manual';
-  pptx.title = 'AegisPay — Executive Presentation & User Manual (30 Slides)';
+  pptx.subject = `AegisPay Executive ${totalSlides}-Slide System Architecture & User Manual`;
+  pptx.title = `AegisPay — Executive Presentation & User Manual (${totalSlides} Slides)`;
 
   const uniqueUrls = Array.from(
     new Set(MANUAL_SLIDES.map((s) => s.imageUrl).filter((u): u is string => Boolean(u))),
@@ -711,7 +713,7 @@ export async function exportUserManualPptx(
         color: p.gold,
       });
 
-      slide.addText('30-Slide Interactive Presentation  ·  Demo Login: ID 001 / Password 001', {
+      slide.addText(`${totalSlides}-Slide Interactive Presentation  ·  Demo Login: ID 001 / Password 001`, {
         x: 0.72,
         y: 5.95,
         w: 5.7,
@@ -724,7 +726,7 @@ export async function exportUserManualPptx(
       // Right architectural framed showcase on cover
       renderPptxVisualExhibit(pptx, slide, slideData, p, 6.82, 0.85, 5.9, 5.55);
 
-      slide.addText('Page 01 of 30  ·  AegisPay Executive Template', {
+      slide.addText(`Page 01 of ${totalSlides}  ·  AegisPay Executive Template`, {
         x: 0.72,
         y: 6.98,
         w: 12.0,
@@ -738,7 +740,7 @@ export async function exportUserManualPptx(
     }
 
     if (layout === 'closing') {
-      // Prestigious Closing & Attribution Slide 30
+      // Prestigious Closing & Attribution Slide
       slide.addShape(pptx.ShapeType.rect, {
         x: 0,
         y: 0,
@@ -748,7 +750,7 @@ export async function exportUserManualPptx(
         line: { color: p.gold, width: 0 },
       });
 
-      slide.addText('END OF 30-SLIDE EXECUTIVE PRESENTATION  ·  SLIDE 30 / 30', {
+      slide.addText(`END OF ${totalSlides}-SLIDE EXECUTIVE PRESENTATION  ·  SLIDE ${totalSlides} / ${totalSlides}`, {
         x: 0.75,
         y: 0.45,
         w: 11.83,
@@ -798,7 +800,7 @@ export async function exportUserManualPptx(
         h: 0,
         line: { color: p.rule, width: 0.75 },
       });
-      slide.addText('AEGISPAY PLATFORM  ·  DESIGNED & BUILT BY ANKUR UPADHYAY  ·  30 / 30', {
+      slide.addText(`AEGISPAY PLATFORM  ·  DESIGNED & BUILT BY ANKUR UPADHYAY  ·  ${totalSlides} / ${totalSlides}`, {
         x: 0.75,
         y: 7.02,
         w: 11.92,
@@ -911,12 +913,13 @@ export async function exportUserManualPptx(
 
   onProgress?.('Writing PowerPoint (.pptx) file...');
   const suffix = theme === 'ivory' ? 'Light_Theme' : 'Dark_Theme';
-  const filename = `AegisPay_User_Manual_30_Slides_${suffix}_Ankur_Upadhyay.pptx`;
+  const filename = `AegisPay_User_Manual_${totalSlides}_Slides_${suffix}_Ankur_Upadhyay.pptx`;
   await pptx.writeFile({ fileName: filename });
   return { filename, slideCount: MANUAL_SLIDES.length };
 }
 
 function drawPdfChrome(doc: jsPDF, slideData: ManualSlide, p: PdfThemePalette): void {
+  const totalSlides = MANUAL_SLIDES.length;
   // Top accent hairline
   doc.setFillColor(...p.accent);
   doc.rect(0, 0, 297, 1.6, 'F');
@@ -940,7 +943,7 @@ function drawPdfChrome(doc: jsPDF, slideData: ManualSlide, p: PdfThemePalette): 
   doc.setFontSize(8);
   doc.setTextColor(...p.accent);
   doc.text(
-    `${slideData.section.toUpperCase()}  ·  ${String(slideData.page).padStart(2, '0')} / 30`,
+    `${slideData.section.toUpperCase()}  ·  ${String(slideData.page).padStart(2, '0')} / ${totalSlides}`,
     284,
     9.2,
     { align: 'right' },
@@ -963,11 +966,11 @@ function drawPdfChrome(doc: jsPDF, slideData: ManualSlide, p: PdfThemePalette): 
 
   doc.setFont('courier', 'normal');
   doc.setTextColor(...p.muted);
-  doc.text(`Page ${String(slideData.page).padStart(2, '0')} of 30`, 284, 160.5, { align: 'right' });
+  doc.text(`Page ${String(slideData.page).padStart(2, '0')} of ${totalSlides}`, 284, 160.5, { align: 'right' });
 
   // Progress bar along bottom edge
   doc.setFillColor(...p.accent);
-  doc.rect(0, 165.4, (297 * slideData.page) / 30, 1.6, 'F');
+  doc.rect(0, 165.4, (297 * slideData.page) / totalSlides, 1.6, 'F');
 }
 
 function drawPdfInsights(
@@ -1166,7 +1169,8 @@ export async function exportUserManualPdf(
   onProgress?: (label: string) => void,
 ): Promise<{ filename: string; pageCount: number }> {
   const p = PDF_THEMES[theme];
-  onProgress?.(`Building 30-page ${theme === 'ivory' ? 'Light Theme' : 'Dark Theme'} PDF...`);
+  const totalSlides = MANUAL_SLIDES.length;
+  onProgress?.(`Building ${totalSlides}-page ${theme === 'ivory' ? 'Light Theme' : 'Dark Theme'} PDF...`);
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -1176,7 +1180,7 @@ export async function exportUserManualPdf(
   });
 
   doc.setProperties({
-    title: 'AegisPay — 30-Page Executive Presentation & User Manual',
+    title: `AegisPay — ${totalSlides}-Page Executive Presentation & User Manual`,
     subject: 'Complete Architecture, Setup Guide & Feature Reference',
     author: 'Ankur Upadhyay',
     creator: 'AegisPay Executive Documentation Engine',
@@ -1235,14 +1239,14 @@ export async function exportUserManualPdf(
       doc.setFont('courier', 'normal');
       doc.setFontSize(8.2);
       doc.setTextColor(...p.muted);
-      doc.text('30-Page Executive Manual  ·  Demo Login: ID 001 / Password 001', 16, 138);
+      doc.text(`${totalSlides}-Page Executive Manual  ·  Demo Login: ID 001 / Password 001`, 16, 138);
 
       drawPdfVisualExhibit(doc, slideData, p, 150, 18, 133, 128);
 
       doc.setFont('courier', 'normal');
       doc.setFontSize(7.8);
       doc.setTextColor(...p.muted);
-      doc.text('Page 01 of 30  ·  AegisPay Executive Template', 283, 160, { align: 'right' });
+      doc.text(`Page 01 of ${totalSlides}  ·  AegisPay Executive Template`, 283, 160, { align: 'right' });
       return;
     }
 
@@ -1253,7 +1257,7 @@ export async function exportUserManualPdf(
       doc.setFont('courier', 'bold');
       doc.setFontSize(8.2);
       doc.setTextColor(...p.accent);
-      doc.text('END OF 30-PAGE EXECUTIVE PRESENTATION  ·  PAGE 30 / 30', 16, 14);
+      doc.text(`END OF ${totalSlides}-PAGE EXECUTIVE PRESENTATION  ·  PAGE ${totalSlides} / ${totalSlides}`, 16, 14);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(28);
@@ -1279,7 +1283,7 @@ export async function exportUserManualPdf(
       doc.setFont('courier', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(...p.gold);
-      doc.text('AEGISPAY PLATFORM  ·  DESIGNED & BUILT BY ANKUR UPADHYAY  ·  30 / 30', 148.5, 161, {
+      doc.text(`AEGISPAY PLATFORM  ·  DESIGNED & BUILT BY ANKUR UPADHYAY  ·  ${totalSlides} / ${totalSlides}`, 148.5, 161, {
         align: 'center',
       });
       return;
@@ -1344,9 +1348,9 @@ export async function exportUserManualPdf(
     }
   });
 
-  onProgress?.('Saving 30-page PDF file...');
+  onProgress?.(`Saving ${totalSlides}-page PDF file...`);
   const suffix = theme === 'ivory' ? 'Light_Theme' : 'Dark_Theme';
-  const filename = `AegisPay_User_Manual_30_Pages_${suffix}_Ankur_Upadhyay.pdf`;
+  const filename = `AegisPay_User_Manual_${totalSlides}_Pages_${suffix}_Ankur_Upadhyay.pdf`;
   doc.save(filename);
   return { filename, pageCount: MANUAL_SLIDES.length };
 }

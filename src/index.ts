@@ -33,13 +33,20 @@ import { TransactionTopologyGraph, type GraphSelectionEvent } from './ui/graphCa
 import { AiLabView } from './ui/views/aiLabView.ts';
 import { BiometricsLabView } from './ui/views/biometricsLabView.ts';
 import { DeepMlOpsView } from './ui/views/deepMlOpsView.ts';
+import { DistributedCoreView } from './ui/views/distributedCoreView.ts';
 import { FrontierLabView } from './ui/views/frontierLabView.ts';
 import { LedgerView, type LedgerSnapshotPayload } from './ui/views/ledgerView.ts';
 import { RuleStudioView } from './ui/views/ruleStudioView.ts';
 import { TelemetryView } from './ui/views/telemetryView.ts';
 import { WarRoomView } from './ui/views/warRoomView.ts';
 import { ThreatDefenseView } from './ui/views/threatDefenseView.ts';
+import {
+  NetworkPartitionAutoHealEngine,
+  type AutoHealActionEvent,
+  type PartitionAutoHealState,
+} from './engine/networkPartitionAutoHeal.ts';
 import { HomePresentationController } from './ui/homePresentation.ts';
+import { PartitionAutoHealOverlay } from './ui/partitionAutoHealOverlay.ts';
 import { AegisXRScene } from './xr/AegisXRScene.ts';
 import { VaultArena3D, type Arena3DSelection } from './xr/VaultArena3D.ts';
 
@@ -63,6 +70,7 @@ type ActiveTab =
   | 'spatialxr'
   | 'threatdefense'
   | 'frontierlab'
+  | 'distributedcore'
   | 'ailab';
 
 interface DeepMlSnapshotPayload {
@@ -158,8 +166,16 @@ class AegisCommandCenter {
   private warRoomView!: WarRoomView;
   private threatDefenseView!: ThreatDefenseView;
   private frontierLabView!: FrontierLabView;
+  private distributedCoreView!: DistributedCoreView;
   private aiLabView!: AiLabView;
   private homePresentation: HomePresentationController | null = null;
+  private partitionAutoHeal = new NetworkPartitionAutoHealEngine({
+    enabled: true,
+    firstDelaySec: 12,
+  });
+  private partitionAutoHealOverlay!: PartitionAutoHealOverlay;
+  private partitionAutoHealTimer: number | null = null;
+  private partitionLastTickMs = 0;
 
   private xrInitialized = false;
   private xrScene: AegisXRScene | null = null;
@@ -189,6 +205,7 @@ class AegisCommandCenter {
   private stageSpatialXrEl!: HTMLElement;
   private stageThreatDefenseEl!: HTMLElement;
   private stageFrontierLabEl!: HTMLElement;
+  private stageDistributedCoreEl!: HTMLElement;
   private stageAiLabEl!: HTMLElement;
 
   private inspectorDrawerEl!: HTMLElement;
@@ -258,13 +275,13 @@ class AegisCommandCenter {
                 <div class="rounded-2xl bg-[#0A101B] border border-cyan-500/20 p-6 sm:p-8 space-y-5 relative overflow-hidden">
                   <div class="space-y-2.5 max-w-3xl">
                     <div class="font-mono-num text-[11px] text-cyan-300 tracking-wide">
-                      Easy Payment &amp; Fraud Protection Center · 30-Slide Guide Included
+                      Easy Payment &amp; Fraud Protection Center · 70-Slide Guide &amp; Distributed DST Lab
                     </div>
                     <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight text-balance">
-                      AegisPay Safe Payment &amp; Scam Protection System
+                      AegisPay Safe Payment, Distributed Core &amp; Scam Protection System
                     </h1>
                     <p class="text-sm text-slate-300 leading-relaxed">
-                      Watch live Rupee (₹) payments, check balanced money records, explore interactive 2D &amp; 3D network maps, test hacker defense with instant Bank refunds, and verify privacy-safe checks—on Desktop, Tablet, iPad, or Phone.
+                      Watch live Rupee (₹) payments, test TigerBeetle-grade VOPR simulation, two-phase pending ledgers, crash-safe chargeback sagas, GCRA + CoDel load shedding, Jepsen linearizability checks, and 3D hacker defense with instant Bank refunds.
                     </p>
                   </div>
 
@@ -273,10 +290,10 @@ class AegisCommandCenter {
                       Sign In to Open Dashboards
                     </button>
                     <button type="button" id="btn-hero-watch-video" class="px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer">
-                      ▶ Watch Demo Video
+                      ▶ Watch 10-Min Demo
                     </button>
                     <button type="button" id="btn-hero-open-manual" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer">
-                      Open 30-Slide Guide ↓
+                      Open 70-Slide Guide ↓
                     </button>
                     <div class="font-mono-num text-xs text-slate-300 sm:ml-auto">
                       Demo Login: User ID <strong class="text-cyan-300">001</strong> · Password <strong class="text-cyan-300">001</strong>
@@ -308,18 +325,18 @@ class AegisCommandCenter {
                   </div>
                 </div>
 
-                <!-- Live Recorded HD Dashboard Walkthrough Video (Collapsed by default; opens on click) -->
+                <!-- Live Recorded 10-Minute HD Dashboard Walkthrough Video (Collapsed by default; opens on click) -->
                 <section id="home-demo-video" class="scroll-mt-20 rounded-2xl bg-[#0A101B] border border-cyan-500/20 p-5 sm:p-6">
                   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div class="space-y-1">
                       <div class="font-mono-num text-[11px] text-emerald-300 tracking-wide">
-                        HD 720p Screen Recording · 55 Seconds · Ready for LinkedIn &amp; College Demo
+                        HD 720p Screen Recording · 10 Minutes (10:00) · Complete All-Features Tour
                       </div>
                       <h2 class="text-lg sm:text-xl font-bold text-white tracking-tight">
-                        Live Dashboard Walkthrough Video
+                        Full Website Tour &amp; Live Dashboard Demo Video (10:00)
                       </h2>
                       <p class="text-xs sm:text-sm text-slate-400">
-                        Click <span class="text-emerald-300 font-semibold">Watch Video</span> to preview AegisPay signing in (<span class="font-mono-num text-slate-200">001 / 001</span>) and touring all dashboards, or download the MP4.
+                        Click <span class="text-emerald-300 font-semibold">Watch Video</span> to watch the complete 10-minute tour of every AegisPay screen—including 3D Live Hacker Defense, 5 Security Math Lab engines, all 5 Distributed Core &amp; DST Lab engines (VOPR, 2-Phase Ledger, Dispute Saga, GCRA + CoDel, Jepsen Checker), and the 70-slide deck—or download the MP4.
                       </p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -359,48 +376,72 @@ class AegisCommandCenter {
 
                     <div class="space-y-2">
                       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-slate-400">
-                        <span>Jump to Dashboard Feature</span>
-                        <span id="demo-video-status" class="text-cyan-300">0:00 / 0:55 · HD MP4</span>
+                        <span>Jump to Feature Chapter (10:00 Full Tour · 14 Chapters)</span>
+                        <span id="demo-video-status" class="text-cyan-300">0:00 / 10:00 · HD MP4</span>
                       </div>
-                      <div id="demo-video-chapters" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        <button type="button" data-video-seek="0" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-cyan-500/15 border border-cyan-400/50 text-cyan-200 text-xs transition-colors cursor-pointer">
+                      <div id="demo-video-chapters" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                        <button type="button" data-video-seek="0" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-cyan-500/15 border border-cyan-400/50 text-cyan-200 text-xs transition-colors cursor-pointer">
                           <div class="font-mono-num text-[10px] text-cyan-300">0:00</div>
-                          <div class="font-semibold truncate">Home &amp; 30-Slide Deck</div>
+                          <div class="font-semibold truncate">Home &amp; 70-Slide Deck</div>
                         </button>
-                        <button type="button" data-video-seek="4" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
-                          <div class="font-mono-num text-[10px] text-slate-400">0:04</div>
-                          <div class="font-semibold truncate">Sign In (001 / 001)</div>
+                        <button type="button" data-video-seek="24" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:24</div>
+                          <div class="font-semibold truncate">Sign In &amp; Rupee KPIs</div>
                         </button>
-                        <button type="button" data-video-seek="9" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
-                          <div class="font-mono-num text-[10px] text-slate-400">0:09</div>
-                          <div class="font-semibold truncate">2D Fraud Network</div>
+                        <button type="button" data-video-seek="48" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:48</div>
+                          <div class="font-semibold truncate">Payment Map &amp; 3D Vault</div>
                         </button>
-                        <button type="button" data-video-seek="29" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
-                          <div class="font-mono-num text-[10px] text-slate-400">0:29</div>
-                          <div class="font-semibold truncate">Ledger &amp; Split-Brain</div>
+                        <button type="button" data-video-seek="86" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">1:26</div>
+                          <div class="font-semibold truncate">3D Live Hacker Defense</div>
                         </button>
-                        <button type="button" data-video-seek="33" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
-                          <div class="font-mono-num text-[10px] text-slate-400">0:33</div>
-                          <div class="font-semibold truncate">ZK-KYC Proofs</div>
+                        <button type="button" data-video-seek="134" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">2:14</div>
+                          <div class="font-semibold truncate">Security Math Lab (5x)</div>
                         </button>
-                        <button type="button" data-video-seek="36" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
-                          <div class="font-mono-num text-[10px] text-slate-400">0:36</div>
-                          <div class="font-semibold truncate">ISO 8583 Wire Hex</div>
+                        <button type="button" data-video-seek="178" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">2:58</div>
+                          <div class="font-semibold truncate">Smart Risk &amp; Bot Check</div>
                         </button>
-                        <button type="button" data-video-seek="41" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
-                          <div class="font-mono-num text-[10px] text-slate-400">0:41</div>
-                          <div class="font-semibold truncate">Live Gauges &amp; CPU/GPU</div>
+                        <button type="button" data-video-seek="216" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">3:36</div>
+                          <div class="font-semibold truncate">Safety Rules &amp; Health</div>
                         </button>
-                        <button type="button" data-video-seek="49" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
-                          <div class="font-mono-num text-[10px] text-slate-400">0:49</div>
-                          <div class="font-semibold truncate">AI Monitor &amp; Stress Lab</div>
+                        <button type="button" data-video-seek="254" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">4:14</div>
+                          <div class="font-semibold truncate">Money Records &amp; ZK-KYC</div>
+                        </button>
+                        <button type="button" data-video-seek="292" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">4:52</div>
+                          <div class="font-semibold truncate">Disputes &amp; 3D Bank View</div>
+                        </button>
+                        <button type="button" data-video-seek="328" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">5:28</div>
+                          <div class="font-semibold truncate">Help &amp; AI Auto-Model</div>
+                        </button>
+                        <button type="button" data-video-seek="360" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-cyan-300">6:00</div>
+                          <div class="font-semibold truncate">VOPR DST Fuzz &amp; Failover</div>
+                        </button>
+                        <button type="button" data-video-seek="420" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-emerald-300">7:00</div>
+                          <div class="font-semibold truncate">2-Phase Ledger &amp; Splits</div>
+                        </button>
+                        <button type="button" data-video-seek="480" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-violet-300">8:00</div>
+                          <div class="font-semibold truncate">Dispute Saga WAL Replay</div>
+                        </button>
+                        <button type="button" data-video-seek="540" class="demo-chapter-btn text-left px-2.5 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-rose-300">9:00</div>
+                          <div class="font-semibold truncate">GCRA/CoDel &amp; Jepsen Race</div>
                         </button>
                       </div>
                     </div>
                   </div>
                 </section>
 
-                <!-- 30-Page Interactive PPT Presentation & Downloadable User Manual (PPTX / PDF) -->
+                <!-- 70-Page Interactive PPT Presentation & Downloadable User Manual (PPTX / PDF) -->
                 <div id="home-presentation-root" class="scroll-mt-20"></div>
 
                 <!-- Home Page Attribution Footer -->
@@ -477,6 +518,9 @@ class AegisCommandCenter {
                 <button type="button" id="btn-top-frontier-lab" data-testid="btn-top-frontier-lab" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-violet-500/20 border border-violet-400/50 text-[10.5px] font-semibold text-violet-200 whitespace-nowrap transition-colors">
                   Security Math Lab
                 </button>
+                <button type="button" id="btn-top-distributed-core" data-testid="btn-top-distributed-core" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-emerald-500/20 border border-emerald-400/50 text-[10.5px] font-semibold text-emerald-200 whitespace-nowrap transition-colors">
+                  DST Core Lab
+                </button>
                 <button type="button" id="btn-toggle-chaos" class="px-2 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/40 text-[10.5px] font-semibold text-violet-200 whitespace-nowrap">
                   Test Attacks
                 </button>
@@ -525,6 +569,7 @@ class AegisCommandCenter {
                   ${this.navButton('spatialxr', '3D Bank & Servers', 'Interactive 3D System View')}
                   ${this.navButton('threatdefense', 'Live Hacker Defense', '3D Attack & Bank Refund')}
                   ${this.navButton('frontierlab', 'Security Math Lab', '5 Live Security Tools')}
+                  ${this.navButton('distributedcore', 'Distributed Core & DST', 'VOPR, 2-Phase, Saga, Jepsen')}
                   ${this.navButton('ailab', 'Help & Lookup', 'Search, Location & Docs')}
                 </div>
 
@@ -558,6 +603,13 @@ class AegisCommandCenter {
 
               <!-- CENTRAL STAGE -->
               <main class="flex-1 min-w-0 min-h-0 relative bg-[#05070B]">
+                <!-- Autonomous Network Partition Danger Sign & Auto-Heal Alert Overlay -->
+                <div
+                  id="partition-autoheal-banner"
+                  data-testid="partition-autoheal-banner"
+                  class="hidden pointer-events-none absolute top-14 left-3 right-3 z-30"
+                ></div>
+
                 <!-- Stage 1: Unified Dual-View Visualizer (2D Network Graph + 3D Shard Vault) -->
                 <div id="stage-topology" class="h-full w-full relative bg-[#05070B]">
                   <!-- Layer 1: 2D Forensic Entity Graph -->
@@ -642,8 +694,11 @@ class AegisCommandCenter {
                       </div>
 
                       <div id="toolbar-3d-controls" class="hidden flex flex-wrap items-center gap-1.5">
-                        <button type="button" id="btn-3d-partition" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-rose-950/80 border border-rose-400/50 text-rose-200 text-[10.5px] font-semibold whitespace-nowrap">
-                          Test Server Split
+                        <button type="button" id="btn-3d-auto-partition" data-testid="btn-3d-auto-partition" class="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/55 text-emerald-200 font-mono-num text-[10.5px] font-semibold whitespace-nowrap cursor-pointer">
+                          Auto-Partition + Heal: ON (12s)
+                        </button>
+                        <button type="button" id="btn-3d-partition" data-testid="btn-3d-partition" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-rose-950/80 border border-rose-400/50 text-rose-200 text-[10.5px] font-semibold whitespace-nowrap cursor-pointer">
+                          Simulate Network Partition
                         </button>
                         <button type="button" id="btn-xr-ring" class="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-[10.5px] font-semibold whitespace-nowrap">
                           Test Scam Ring
@@ -680,6 +735,7 @@ class AegisCommandCenter {
                 </div>
                 <div id="stage-threatdefense" class="stage-view-panel h-full w-full hidden"></div>
                 <div id="stage-frontierlab" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-distributedcore" class="stage-view-panel h-full w-full hidden"></div>
                 <div id="stage-ailab" class="stage-view-panel h-full w-full hidden"></div>
 
                 <!-- STRESS TEST DRAWER -->
@@ -890,6 +946,7 @@ class AegisCommandCenter {
     this.stageSpatialXrEl = this.rootEl.querySelector('#stage-spatialxr')!;
     this.stageThreatDefenseEl = this.rootEl.querySelector('#stage-threatdefense')!;
     this.stageFrontierLabEl = this.rootEl.querySelector('#stage-frontierlab')!;
+    this.stageDistributedCoreEl = this.rootEl.querySelector('#stage-distributedcore')!;
     this.stageAiLabEl = this.rootEl.querySelector('#stage-ailab')!;
 
     this.inspectorDrawerEl = this.rootEl.querySelector('#inspector-drawer')!;
@@ -994,7 +1051,7 @@ class AegisCommandCenter {
           btn.classList.toggle('text-slate-300', !isActive);
         });
         if (demoStatusEl) {
-          const dur = Number.isFinite(demoVideoEl.duration) && demoVideoEl.duration > 0 ? demoVideoEl.duration : 55;
+          const dur = Number.isFinite(demoVideoEl.duration) && demoVideoEl.duration > 0 ? demoVideoEl.duration : 600;
           demoStatusEl.textContent = `${formatClock(currentSec)} / ${formatClock(dur)} · HD MP4`;
         }
       };
@@ -1133,6 +1190,16 @@ class AegisCommandCenter {
     });
     this.stageDeepMlEl.appendChild(this.deepMlOpsView.root);
 
+    const autoHealBannerEl = this.rootEl.querySelector('#partition-autoheal-banner') as HTMLElement;
+    this.partitionAutoHealOverlay = new PartitionAutoHealOverlay(autoHealBannerEl, {
+      onHealNow: () => this.forceHealPartitionNow(),
+      onToggleAuto: () => this.toggleAutoPartitionWatchdog(),
+      onView3D: () => {
+        this.switchTab('topology');
+        this.setCanvasMode('3d');
+      },
+    });
+
     this.biometricsLabView = new BiometricsLabView(async () => {
       await this.refreshDashboard();
     });
@@ -1198,6 +1265,9 @@ class AegisCommandCenter {
       },
     });
     this.stageFrontierLabEl.appendChild(this.frontierLabView.root);
+
+    this.distributedCoreView = new DistributedCoreView();
+    this.stageDistributedCoreEl.appendChild(this.distributedCoreView.root);
 
     this.aiLabView = new AiLabView();
     this.stageAiLabEl.appendChild(this.aiLabView.root);
@@ -1268,6 +1338,9 @@ class AegisCommandCenter {
     });
     this.rootEl.querySelector('#btn-top-frontier-lab')?.addEventListener('click', () => {
       this.switchTab('frontierlab');
+    });
+    this.rootEl.querySelector('#btn-top-distributed-core')?.addEventListener('click', () => {
+      this.switchTab('distributedcore');
     });
     this.rootEl.querySelector('#btn-graph-reset')?.addEventListener('click', () => {
       this.topologyGraph?.resetCamera();
@@ -1359,23 +1432,22 @@ class AegisCommandCenter {
       this.chaosDrawerEl.classList.add('hidden');
     });
 
-    const togglePartition = async () => {
-      const res = await fetch('/api/chaos/partition', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      const data = await res.json();
-      if (data.dashboard) {
-        this.applyDashboard(data.dashboard as DashboardState);
+    const handleManualPartitionClick = () => {
+      const st = this.partitionAutoHeal.getState();
+      if (st.phase === 'PARTITION_DANGER' || st.phase === 'AUTO_HEALING') {
+        this.forceHealPartitionNow();
+      } else {
+        this.triggerPartitionWithAutoHeal('manual', true);
       }
-      await this.refreshGraph();
     };
     this.rootEl.querySelector('#btn-toggle-partition')?.addEventListener('click', () => {
-      void togglePartition();
+      handleManualPartitionClick();
     });
     this.rootEl.querySelector('#btn-3d-partition')?.addEventListener('click', () => {
-      void togglePartition();
+      handleManualPartitionClick();
+    });
+    this.rootEl.querySelector('#btn-3d-auto-partition')?.addEventListener('click', () => {
+      this.toggleAutoPartitionWatchdog();
     });
 
     this.rootEl.querySelector('#btn-export-postmortem')?.addEventListener('click', async () => {
@@ -1781,6 +1853,7 @@ class AegisCommandCenter {
     this.telemetryView.resize();
     this.ledgerView.resize();
     this.frontierLabView.resize();
+    this.distributedCoreView.resize();
   }
 
   private openSignInModal(): void {
@@ -1817,9 +1890,120 @@ class AegisCommandCenter {
       requestAnimationFrame(() => this.resizeAllVisualizers());
     });
     this.connectTelemetrySocket();
+    this.startPartitionAutoHealWatchdog();
+  }
+
+  private startPartitionAutoHealWatchdog(): void {
+    this.stopPartitionAutoHealWatchdog();
+    this.partitionLastTickMs = performance.now();
+    this.syncPartitionAutoHealUI(this.partitionAutoHeal.getState());
+    this.partitionAutoHealTimer = window.setInterval(() => {
+      if (!this.operatorToken) return;
+      const now = performance.now();
+      const dtSec = Math.min(1.0, Math.max(0.05, (now - this.partitionLastTickMs) / 1000));
+      this.partitionLastTickMs = now;
+      const { state, events } = this.partitionAutoHeal.tick(dtSec);
+      this.handlePartitionAutoHealEvents(events, false);
+      this.syncPartitionAutoHealUI(state);
+    }, 250);
+  }
+
+  private stopPartitionAutoHealWatchdog(): void {
+    if (this.partitionAutoHealTimer !== null) {
+      window.clearInterval(this.partitionAutoHealTimer);
+      this.partitionAutoHealTimer = null;
+    }
+  }
+
+  private toggleAutoPartitionWatchdog(): void {
+    const nextEnabled = !this.partitionAutoHeal.getState().enabled;
+    const state = this.partitionAutoHeal.setEnabled(nextEnabled);
+    this.syncPartitionAutoHealUI(state);
+  }
+
+  private triggerPartitionWithAutoHeal(
+    source: 'auto' | 'manual',
+    fromUserGesture = false,
+  ): void {
+    const { state, events } = this.partitionAutoHeal.triggerPartition(source);
+    this.handlePartitionAutoHealEvents(events, fromUserGesture);
+    this.syncPartitionAutoHealUI(state);
+  }
+
+  private forceHealPartitionNow(): void {
+    const { state, events } = this.partitionAutoHeal.forceHealNow();
+    this.handlePartitionAutoHealEvents(events, true);
+    this.syncPartitionAutoHealUI(state);
+  }
+
+  private handlePartitionAutoHealEvents(
+    events: AutoHealActionEvent[],
+    fromUserGesture: boolean,
+  ): void {
+    for (const ev of events) {
+      if (ev.type === 'PARTITION_ACTIVATED') {
+        void this.syncBackendNetworkPartition(true);
+      } else if (ev.type === 'PLAY_DANGER_ALARM_5S') {
+        acousticAlerts.playCyberAlert5s(fromUserGesture);
+      } else if (ev.type === 'HEAL_STAGE_CHANGED') {
+        acousticAlerts.playAlertPing('info');
+      } else if (ev.type === 'PARTITION_HEALED') {
+        void this.syncBackendNetworkPartition(false);
+      } else if (ev.type === 'PLAY_AUTO_HEAL_CHIME') {
+        acousticAlerts.stopCyberAlert();
+        acousticAlerts.playAutoHealChime();
+      }
+    }
+  }
+
+  private async syncBackendNetworkPartition(active: boolean): Promise<void> {
+    try {
+      const res = await fetch('/api/chaos/partition', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      });
+      const data = await res.json();
+      if (data.dashboard) {
+        this.applyDashboard(data.dashboard as DashboardState);
+      }
+      await this.refreshGraph();
+    } catch {
+      // Keep local auto-heal UI running smoothly even if a transient poll fails
+    }
+  }
+
+  private syncPartitionAutoHealUI(state: PartitionAutoHealState): void {
+    this.partitionAutoHealOverlay?.render(state);
+    const autoBtn = this.rootEl.querySelector('#btn-3d-auto-partition');
+    if (autoBtn) {
+      if (state.phase === 'PARTITION_DANGER') {
+        autoBtn.textContent = `⚠️ DANGER ALARM (${state.alarmRemainingSec.toFixed(1)}s)`;
+        autoBtn.className =
+          'px-2 py-1 rounded-lg bg-rose-600/85 border border-rose-300 text-white font-mono-num text-[10.5px] font-bold whitespace-nowrap animate-pulse cursor-pointer';
+      } else if (state.phase === 'AUTO_HEALING') {
+        autoBtn.textContent = `⚡ AUTO-HEALING (${state.progressPct}%)`;
+        autoBtn.className =
+          'px-2 py-1 rounded-lg bg-cyan-500/25 border border-cyan-300 text-cyan-100 font-mono-num text-[10.5px] font-bold whitespace-nowrap cursor-pointer';
+      } else if (state.phase === 'HEALED_RESOLVED') {
+        autoBtn.textContent = '✅ AUTO-HEALED (6/6)';
+        autoBtn.className =
+          'px-2 py-1 rounded-lg bg-emerald-500/25 border border-emerald-300 text-emerald-100 font-mono-num text-[10.5px] font-bold whitespace-nowrap cursor-pointer';
+      } else if (state.enabled) {
+        autoBtn.textContent = `Auto-Partition + Heal: ON (${Math.ceil(state.nextAutoPartitionSec)}s)`;
+        autoBtn.className =
+          'px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/55 text-emerald-200 font-mono-num text-[10.5px] font-semibold whitespace-nowrap cursor-pointer';
+      } else {
+        autoBtn.textContent = 'Auto-Partition + Heal: OFF';
+        autoBtn.className =
+          'px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 font-mono-num text-[10.5px] font-semibold whitespace-nowrap cursor-pointer';
+      }
+    }
   }
 
   private async lockWorkspace(): Promise<void> {
+    this.stopPartitionAutoHealWatchdog();
+    acousticAlerts.stopCyberAlert();
     const token = this.operatorToken;
     this.operatorToken = null;
     this.operatorSession = null;
@@ -2001,6 +2185,7 @@ class AegisCommandCenter {
     this.stageSpatialXrEl.classList.add('hidden');
     this.stageThreatDefenseEl.classList.toggle('hidden', tab !== 'threatdefense');
     this.stageFrontierLabEl.classList.toggle('hidden', tab !== 'frontierlab');
+    this.stageDistributedCoreEl.classList.toggle('hidden', tab !== 'distributedcore');
     this.stageAiLabEl.classList.toggle('hidden', tab !== 'ailab');
     this.xrScene?.setActiveInViewport(false);
 
@@ -2008,14 +2193,22 @@ class AegisCommandCenter {
     if (topFrontierBtn) {
       topFrontierBtn.className =
         tab === 'frontierlab'
-          ? 'px-2.5 py-1.5 rounded-lg bg-violet-500/30 border border-violet-300 text-[11px] font-semibold text-white whitespace-nowrap transition-colors'
-          : 'px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-violet-500/20 border border-violet-400/50 text-[11px] font-semibold text-violet-200 whitespace-nowrap transition-colors';
+          ? 'px-2 py-1 rounded-lg bg-violet-500/30 border border-violet-300 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors'
+          : 'px-2 py-1 rounded-lg bg-slate-900 hover:bg-violet-500/20 border border-violet-400/50 text-[10.5px] font-semibold text-violet-200 whitespace-nowrap transition-colors';
+    }
+    const topDstBtn = this.rootEl.querySelector('#btn-top-distributed-core');
+    if (topDstBtn) {
+      topDstBtn.className =
+        tab === 'distributedcore'
+          ? 'px-2 py-1 rounded-lg bg-emerald-500/30 border border-emerald-300 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors'
+          : 'px-2 py-1 rounded-lg bg-slate-900 hover:bg-emerald-500/20 border border-emerald-400/50 text-[10.5px] font-semibold text-emerald-200 whitespace-nowrap transition-colors';
     }
 
     this.updateLeftRailHighlight();
     this.threatDefenseView.setActive(tab === 'threatdefense');
     this.ledgerView.setActive(tab === 'ledger');
     this.frontierLabView.setActive(tab === 'frontierlab');
+    this.distributedCoreView.setActive(tab === 'distributedcore');
 
     if (tab === 'topology') {
       this.setCanvasMode('2d');
@@ -2031,6 +2224,8 @@ class AegisCommandCenter {
         requestAnimationFrame(() => this.ledgerView.resize());
       } else if (tab === 'frontierlab') {
         requestAnimationFrame(() => this.frontierLabView.resize());
+      } else if (tab === 'distributedcore') {
+        requestAnimationFrame(() => this.distributedCoreView.resize());
       }
     }
   }
@@ -2040,6 +2235,7 @@ class AegisCommandCenter {
     this.threatDefenseView.setActive(false);
     this.ledgerView.setActive(false);
     this.frontierLabView.setActive(false);
+    this.distributedCoreView.setActive(false);
     this.stageTopologyEl.classList.add('hidden');
     this.stageSpatialXrEl.classList.remove('hidden');
     this.ensureXrInitialized();

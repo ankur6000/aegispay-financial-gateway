@@ -1060,6 +1060,7 @@ export class VaultArena3D {
   updateFromTelemetry(data: Arena3DTelemetryInput): void {
     this.latestTelemetry = data;
     this.sccAlertActive = data.sccRings > 0 || data.scenario === 'COLLUSION_FRAUD_RING';
+    const prevPartition = this.partitionActive;
     this.partitionActive = Boolean(data.networkPartitionActive);
     this.partitionedIndices.clear();
     if (this.partitionActive) {
@@ -1073,6 +1074,11 @@ export class VaultArena3D {
       }
     }
     this.partitionFirewallGroup.visible = this.partitionActive;
+    if (prevPartition !== this.partitionActive && this.visible) {
+      requestAnimationFrame(() => {
+        if (this.visible) this.renderOneFrame(0.016);
+      });
+    }
 
     // Pulse vertical commit light beams whenever double-entry ledger debits advance
     if (data.totalDebitsCents !== this.lastTxDebits) {

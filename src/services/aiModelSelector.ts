@@ -1,6 +1,8 @@
+import zlib from 'node:zlib';
+
 export const GEMINI_CHAT_FREE_TIER_MODELS = [
-  'gemini-4-hydrogen',
   'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen',
 ] as const;
 
 export const GROQ_FREE_PLAN_PRIORITY_MODELS = [
@@ -143,18 +145,58 @@ export function extractReadableDocumentText(
 
     const latin1 = buf.toString('latin1');
     if (lowerMime.includes('pdf') || lowerName.endsWith('.pdf')) {
-      // Extract PDF literal text operators (...) Tj / TJ first
       const literals: string[] = [];
-      const litRegex = /\(([^()\\]{3,160})\)/g;
-      let match: RegExpExecArray | null;
-      while ((match = litRegex.exec(latin1)) !== null && literals.length < 180) {
-        const cleaned = match[1].replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
-        if (cleaned.length >= 3 && /[A-Za-z0-9]/.test(cleaned)) {
-          literals.push(cleaned);
+      const collectFromPdfText = (chunk: string) => {
+        const litRegex = /\(([^()\\]{2,180})\)/g;
+        let match: RegExpExecArray | null;
+        while ((match = litRegex.exec(chunk)) !== null && literals.length < 320) {
+          const cleaned = match[1].replace(/[^\x20-\x7E₹]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (cleaned.length >= 2 && /[A-Za-z0-9₹]/.test(cleaned)) {
+            literals.push(cleaned);
+          }
+        }
+      };
+
+      // 1. Scan FlateDecode streams first (handles jsPDF & modern compressed PDFs)
+      let pos = 0;
+      let inspected = 0;
+      while (pos < latin1.length && literals.length < 320 && inspected < 120) {
+        const sIdx = latin1.indexOf('stream', pos);
+        if (sIdx === -1) break;
+        let start = sIdx + 6;
+        if (latin1[start] === '\r' && latin1[start + 1] === '\n') start += 2;
+        else if (latin1[start] === '\n' || latin1[start] === '\r') start += 1;
+        const eIdx = latin1.indexOf('endstream', start);
+        if (eIdx === -1) break;
+        pos = eIdx + 9;
+
+        const header = latin1.slice(Math.max(0, sIdx - 240), sIdx);
+        if (/\/Subtype\s*\/Image\b|\/DCTDecode\b|\/JPXDecode\b/i.test(header)) continue;
+        if (eIdx - start <= 4 || eIdx - start > 1_000_000) continue;
+        inspected += 1;
+
+        if (/\/FlateDecode\b/i.test(header)) {
+          const slice = buf.subarray(start, eIdx);
+          try {
+            const inflated = zlib.inflateSync(slice).toString('latin1');
+            collectFromPdfText(inflated);
+          } catch {
+            try {
+              const inflated = zlib.inflateRawSync(slice).toString('latin1');
+              collectFromPdfText(inflated);
+            } catch {
+              // ignore non-text compressed streams
+            }
+          }
         }
       }
+
+      // 2. Also collect uncompressed literal PDF strings
+      if (literals.length < 40) {
+        collectFromPdfText(latin1);
+      }
       if (literals.length > 0) {
-        return literals.join(' ').slice(0, maxChars);
+        return Array.from(new Set(literals)).join(' ').slice(0, maxChars);
       }
     }
 

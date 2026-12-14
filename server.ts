@@ -31,6 +31,7 @@ import {
 } from './src/services/geminiServer.ts';
 import { parsePolicyLocally } from './src/engine/ruleEngine.ts';
 import { scoreBiometricsTelemetry } from './src/engine/deepMlEngine.ts';
+import { distributedCore } from './src/engine/distributedCoreEngine.ts';
 
 const PORT = Number(process.env['PORT'] ?? 3000);
 const IS_PROD = process.env['NODE_ENV'] === 'production';
@@ -873,13 +874,19 @@ async function bootstrap() {
 
   app.post('/api/ai/analyze-doc', async (req, res) => {
     try {
-      const { base64Data, mimeType, fileName, prompt } = req.body ?? {};
-      if (!base64Data || !mimeType || !fileName) {
-        res.status(400).json({ error: 'base64Data, mimeType, and fileName are required.' });
+      const { base64Data, extractedText, pageCount, fileSizeBytes, mimeType, fileName, prompt } =
+        req.body ?? {};
+      if (!fileName || !mimeType || (!base64Data && !extractedText)) {
+        res.status(400).json({
+          error: 'fileName, mimeType, and either extractedText or base64Data are required.',
+        });
         return;
       }
       const out = await analyzeUploadedEvidenceFile({
-        base64Data: String(base64Data),
+        base64Data: base64Data ? String(base64Data) : undefined,
+        extractedText: extractedText ? String(extractedText) : undefined,
+        pageCount: typeof pageCount === 'number' ? pageCount : null,
+        fileSizeBytes: typeof fileSizeBytes === 'number' ? fileSizeBytes : undefined,
         mimeType: String(mimeType),
         fileName: String(fileName),
         prompt: prompt ? String(prompt) : undefined,
@@ -1228,10 +1235,125 @@ async function bootstrap() {
   });
 
   // ---------------------------------------------------------------------------
-  // Guaranteed JSON Error & 404 Handling for all /api/* routes (never HTML)
+  // Distributed Core & DST Lab REST v1 APIs (Two-Phase Ledger & Durable Sagas)
+  // ---------------------------------------------------------------------------
+  app.get('/v1/distributed/state', (_req, res) => {
+    res.json(distributedCore.getFullState(Date.now()));
+  });
+
+  app.post('/v1/authorizations', (req, res) => {
+    const amountPaise = Math.round(
+      Number(
+        req.body?.amountPaise ??
+          (typeof req.body?.amountRupees === 'number' ? req.body.amountRupees * 100 : 1_250_000),
+      ),
+    );
+    const timeoutMs = Number(req.body?.timeout_ms ?? req.body?.timeoutMs ?? 15_000);
+    const cardholderAccountId = String(req.body?.cardholderAccountId ?? 'CUST-001');
+    const merchantAccountId = String(req.body?.merchantAccountId ?? 'MERCHANT-APEX');
+
+    const result = distributedCore.twoPhase.authorize({
+      cardholderAccountId,
+      merchantAccountId,
+      amountPaise,
+      timeoutMs,
+      nowMs: Date.now(),
+    });
+
+    if (!result.ok) {
+      res.status(400).json({ error: result.error, twoPhase: distributedCore.twoPhase.getSnapshot() });
+      return;
+    }
+
+    res.status(201).json({
+      authorization: result.authorization,
+      twoPhase: distributedCore.twoPhase.getSnapshot(),
+    });
+  });
+
+  app.post('/v1/captures', (req, res) => {
+    const authId = String(req.body?.authId ?? '').trim();
+    if (!authId) {
+      res.status(400).json({ error: 'authId is required.' });
+      return;
+    }
+    const result = distributedCore.twoPhase.capture(authId, Date.now());
+    if (!result.ok) {
+      res.status(409).json({ error: result.error, twoPhase: distributedCore.twoPhase.getSnapshot() });
+      return;
+    }
+    res.json({
+      authorization: result.authorization,
+      twoPhase: distributedCore.twoPhase.getSnapshot(),
+    });
+  });
+
+  app.post('/v1/voids', (req, res) => {
+    const authId = String(req.body?.authId ?? '').trim();
+    if (!authId) {
+      res.status(400).json({ error: 'authId is required.' });
+      return;
+    }
+    const result = distributedCore.twoPhase.voidPending(authId, Date.now());
+    if (!result.ok) {
+      res.status(409).json({ error: result.error, twoPhase: distributedCore.twoPhase.getSnapshot() });
+      return;
+    }
+    res.json({
+      authorization: result.authorization,
+      twoPhase: distributedCore.twoPhase.getSnapshot(),
+    });
+  });
+
+  app.post('/v1/sagas/chargeback', (req, res) => {
+    const amountPaise =
+      typeof req.body?.amountPaise === 'number' ? Math.round(req.body.amountPaise) : undefined;
+    const saga = distributedCore.saga.initiateChargeback({
+      sagaId: req.body?.sagaId ? String(req.body.sagaId) : undefined,
+      amountPaise,
+      nowMs: Date.now(),
+    });
+    res.status(201).json({ saga });
+  });
+
+  app.post('/v1/sagas/crash-replay', (req, res) => {
+    const saga = distributedCore.saga.simulateWorkerCrashMidSaga(
+      req.body?.sagaId ? String(req.body.sagaId) : undefined,
+      Date.now(),
+    );
+    res.json({ saga });
+  });
+
+  app.post('/v1/sagas/representment', (req, res) => {
+    const evidence =
+      typeof req.body?.evidence === 'string' && req.body.evidence.trim()
+        ? req.body.evidence.trim()
+        : undefined;
+    const saga = distributedCore.saga.submitMerchantRepresentment(
+      req.body?.sagaId ? String(req.body.sagaId) : undefined,
+      evidence,
+      Date.now(),
+    );
+    res.json({ saga });
+  });
+
+  app.post('/v1/sagas/finalize', (req, res) => {
+    const saga = distributedCore.saga.finalizeChargebackLoss(
+      req.body?.sagaId ? String(req.body.sagaId) : undefined,
+      Date.now(),
+    );
+    res.json({ saga });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Guaranteed JSON Error & 404 Handling for all /api/* and /v1/* routes (never HTML)
   // ---------------------------------------------------------------------------
   app.all('/api/{*splat}', (_req, res) => {
     res.status(404).json({ error: 'Requested API endpoint was not found.' });
+  });
+
+  app.all('/v1/{*splat}', (_req, res) => {
+    res.status(404).json({ error: 'Requested v1 ledger endpoint was not found.' });
   });
 
   app.use(
@@ -1241,7 +1363,7 @@ async function bootstrap() {
       res: express.Response,
       next: express.NextFunction,
     ) => {
-      if (req.path.startsWith('/api')) {
+      if (req.path.startsWith('/api') || req.path.startsWith('/v1')) {
         const status =
           err.status ?? err.statusCode ?? (err.type === 'entity.too.large' ? 413 : 400);
         const msg =

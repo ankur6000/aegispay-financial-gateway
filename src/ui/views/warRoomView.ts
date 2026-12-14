@@ -267,24 +267,45 @@ export class WarRoomView {
   private async runForensicAudit(endpoint: string): Promise<void> {
     if (!this.uploadedReceipt) return;
     const isGemini = endpoint.includes('/api/ai/');
-    this.receiptResultEl.innerHTML = `<div class="font-mono-num text-cyan-300">Running ${isGemini ? 'Gemini Multimodal Vision' : 'Deterministic Ledger Cross-Check'} on ${escapeHtml(this.uploadedReceipt.fileName)}...</div>`;
+    this.receiptResultEl.innerHTML = `<div class="font-mono-num text-cyan-300">Running ${isGemini ? 'Smart Receipt Check' : 'Instant Bank Record Check'} on ${escapeHtml(this.uploadedReceipt.fileName)}...</div>`;
 
     try {
-      const { ok, data } = await safeFetchJson<{
+      const includeBinary = isGemini && this.uploadedReceipt.base64Data.length <= 1_600_000;
+      const payload = {
+        ...(includeBinary ? { base64Data: this.uploadedReceipt.base64Data } : {}),
+        mimeType: this.uploadedReceipt.mimeType,
+        fileName: this.uploadedReceipt.fileName,
+        snowflakeId: this.transactions[0]?.snowflakeId,
+        sampleMetadata: this.uploadedReceipt.sampleMetadata,
+      };
+      const targetEndpoint = isGemini && !includeBinary ? '/api/disputes/forensics-local' : endpoint;
+      let { ok, data } = await safeFetchJson<{
         forensics?: Record<string, unknown>;
         ledgerContext?: Record<string, unknown>;
         engine?: string;
-      }>(endpoint, {
+      }>(targetEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          base64Data: this.uploadedReceipt.base64Data,
-          mimeType: this.uploadedReceipt.mimeType,
-          fileName: this.uploadedReceipt.fileName,
-          snowflakeId: this.transactions[0]?.snowflakeId,
-          sampleMetadata: this.uploadedReceipt.sampleMetadata,
-        }),
+        body: JSON.stringify(payload),
       });
+      if ((!ok || !data.forensics) && targetEndpoint !== '/api/disputes/forensics-local') {
+        const retryLocal = await safeFetchJson<{
+          forensics?: Record<string, unknown>;
+          ledgerContext?: Record<string, unknown>;
+          engine?: string;
+        }>('/api/disputes/forensics-local', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mimeType: this.uploadedReceipt.mimeType,
+            fileName: this.uploadedReceipt.fileName,
+            snowflakeId: this.transactions[0]?.snowflakeId,
+            sampleMetadata: this.uploadedReceipt.sampleMetadata,
+          }),
+        });
+        ok = retryLocal.ok;
+        data = retryLocal.data;
+      }
       if (!ok || !data.forensics || !data.ledgerContext) {
         this.receiptResultEl.innerHTML = `<div class="text-rose-400 font-mono-num">${escapeHtml(data.error || 'Receipt check failed')}</div>`;
         return;

@@ -14,7 +14,9 @@ const SECTIONS: SlideSection[] = [
   'Start & Setup',
   'Core Engine',
   'AI & Risk',
+  '3D Defense & Math',
   'Operations & Credits',
+  'Distributed Core & DST',
 ];
 
 function escapeHtml(text: string): string {
@@ -83,24 +85,25 @@ export class HomePresentationController {
       return `<button type="button" data-deck-section="${escapeHtml(sec)}" data-first-idx="${firstPage}" class="deck-sec-tab px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer">${escapeHtml(sec)}</button>`;
     }).join('');
 
+    const totalSlides = MANUAL_SLIDES.length;
     const jumpOptionsHtml = MANUAL_SLIDES.map(
       (s, idx) =>
-        `<option value="${idx}">${String(s.page).padStart(2, '0')} / 30 — ${escapeHtml(s.title.slice(0, 48))}</option>`,
+        `<option value="${idx}">${String(s.page).padStart(2, '0')} / ${totalSlides} — ${escapeHtml(s.title.slice(0, 48))}</option>`,
     ).join('');
 
     this.containerEl.innerHTML = `
-      <section aria-label="AegisPay 30-Page Executive User Manual Presentation" class="rounded-2xl bg-[#0A101B] border border-cyan-500/20 p-5 sm:p-6">
+      <section aria-label="AegisPay ${totalSlides}-Page Executive User Manual Presentation" class="rounded-2xl bg-[#0A101B] border border-cyan-500/20 p-5 sm:p-6">
         <!-- Executive Deck Header & Unified Download Bar (Collapsed by default; opens on click) -->
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div class="space-y-1 max-w-2xl">
             <div class="font-mono-num text-[11px] text-cyan-300 tracking-wide">
-              Executive 30-Slide Presentation · Setup Flowcharts · Complete User Manual
+              Executive ${totalSlides}-Slide Presentation · Setup Flowcharts · Complete User Manual
             </div>
             <h2 class="text-lg sm:text-xl font-bold tracking-tight text-white">
-              AegisPay System Deck &amp; User Manual (30 Slides)
+              AegisPay System Deck &amp; User Manual (${totalSlides} Slides)
             </h2>
             <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              Click <span class="text-cyan-300 font-semibold">Open 30 Slides</span> to browse setup flowcharts, architecture, ISO 8583, ZK-KYC, and AI engines—or switch themes and download PPTX / PDF.
+              Click <span class="text-cyan-300 font-semibold">Open ${totalSlides} Slides</span> to browse setup flowcharts, 3D Hacker Defense, Security Math Lab, ISO 8583, ZK-KYC, and smart AI engines—or switch themes and download PPTX / PDF.
             </p>
           </div>
 
@@ -112,7 +115,7 @@ export class HomePresentationController {
               aria-controls="deck-collapsible-body"
               class="px-3.5 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Open 30 Slides ↓
+              Open ${totalSlides} Slides ↓
             </button>
 
             <!-- Template Style Switcher -->
@@ -135,14 +138,14 @@ export class HomePresentationController {
                 <button type="button" id="btn-download-manual-pptx" class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-800/90 transition-colors flex items-center justify-between gap-2 cursor-pointer">
                   <div>
                     <div class="text-xs font-semibold text-white">Executive PowerPoint (.pptx)</div>
-                    <div class="text-[11px] text-slate-400">30 widescreen slides in selected theme</div>
+                    <div class="text-[11px] text-slate-400">${totalSlides} widescreen slides in selected theme</div>
                   </div>
                   <span class="font-mono-num text-[11px] font-bold text-cyan-300 shrink-0">PPTX</span>
                 </button>
                 <button type="button" id="btn-download-manual-pdf" class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-800/90 transition-colors flex items-center justify-between gap-2 cursor-pointer">
                   <div>
                     <div class="text-xs font-semibold text-white">Executive User Manual (.pdf)</div>
-                    <div class="text-[11px] text-slate-400">30 print-ready 16:9 pages in selected theme</div>
+                    <div class="text-[11px] text-slate-400">${totalSlides} print-ready 16:9 pages in selected theme</div>
                   </div>
                   <span class="font-mono-num text-[11px] font-bold text-emerald-300 shrink-0">PDF</span>
                 </button>
@@ -153,24 +156,26 @@ export class HomePresentationController {
 
         <div id="manual-download-status" aria-live="polite" class="hidden mt-3 rounded-lg px-3.5 py-2 bg-emerald-950/50 border border-emerald-500/40 font-mono-num text-xs text-emerald-200"></div>
 
-        <!-- Collapsible 30-Slide Viewer (Hidden by default; opens when user clicks Open 30 Slides) -->
+        <!-- Collapsible ${totalSlides}-Slide Viewer (Hidden by default; opens when user clicks Open ${totalSlides} Slides) -->
         <div id="deck-collapsible-body" class="hidden mt-4 pt-4 border-t border-slate-800/80 space-y-4">
           <!-- Section Navigation & Controls -->
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-            <div class="flex items-center gap-1 p-1 rounded-lg bg-[#070B12] border border-slate-800/90 overflow-x-auto no-scrollbar">
+          <div class="flex flex-col gap-2.5">
+            <div class="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#070B12] border border-slate-800/90">
               ${sectionTabsHtml}
             </div>
 
-            <div class="flex items-center gap-2 shrink-0 flex-wrap">
-              <select id="deck-jump-select" aria-label="Jump to slide number" class="bg-[#070B12] border border-slate-700 hover:border-cyan-400/50 rounded-lg px-2.5 py-1.5 font-mono-num text-xs text-slate-200 max-w-[235px] focus:outline-none">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <select id="deck-jump-select" aria-label="Jump to slide number" class="bg-[#070B12] border border-slate-700 hover:border-cyan-400/50 rounded-lg px-2.5 py-1.5 font-mono-num text-xs text-slate-200 max-w-[320px] focus:outline-none">
                 ${jumpOptionsHtml}
               </select>
-              <button type="button" id="btn-deck-grid" class="px-3 py-1.5 rounded-lg bg-[#070B12] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 cursor-pointer">
-                All 30 Slides
-              </button>
-              <button type="button" id="btn-deck-fullscreen" class="px-3 py-1.5 rounded-lg bg-[#070B12] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-cyan-200 whitespace-nowrap shrink-0 cursor-pointer">
-                Present Fullscreen
-              </button>
+              <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                <button type="button" id="btn-deck-grid" class="px-3 py-1.5 rounded-lg bg-[#070B12] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 cursor-pointer">
+                  All ${totalSlides} Slides
+                </button>
+                <button type="button" id="btn-deck-fullscreen" class="px-3 py-1.5 rounded-lg bg-[#070B12] hover:bg-slate-800 border border-slate-700 text-xs font-medium text-cyan-200 whitespace-nowrap shrink-0 cursor-pointer">
+                  Present Fullscreen
+                </button>
+              </div>
             </div>
           </div>
 
@@ -181,7 +186,7 @@ export class HomePresentationController {
 
             <!-- Progress Track -->
             <div class="h-1 w-full bg-slate-900">
-              <div id="deck-progress-bar" class="h-full bg-cyan-400 transition-all duration-200" style="width: 3.33%;"></div>
+              <div id="deck-progress-bar" class="h-full bg-cyan-400 transition-all duration-200" style="width: ${(100 / totalSlides).toFixed(2)}%;"></div>
             </div>
 
             <!-- Presenter Control Bar -->
@@ -196,14 +201,14 @@ export class HomePresentationController {
               </div>
 
               <div class="flex items-center gap-3 font-mono-num text-xs text-slate-400">
-                <span id="deck-slide-counter" class="text-slate-200 font-semibold">Slide 01 / 30</span>
+                <span id="deck-slide-counter" class="text-slate-200 font-semibold">Slide 01 / ${totalSlides}</span>
                 <span aria-hidden="true" class="hidden sm:inline">·</span>
                 <span class="hidden sm:inline">Arrow keys ← / → · ESC exits fullscreen</span>
               </div>
             </div>
           </div>
 
-          <!-- Collapsible 30-Slide Index Grid -->
+          <!-- Collapsible Slide Index Grid -->
           <div id="deck-all-grid" class="hidden grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-1"></div>
         </div>
       </section>
@@ -232,7 +237,7 @@ export class HomePresentationController {
     this.isOpen = open;
     this.deckCollapsibleEl.classList.toggle('hidden', !open);
     this.btnToggleDeckEl.setAttribute('aria-expanded', String(open));
-    this.btnToggleDeckEl.textContent = open ? 'Hide Slides ✕' : 'Open 30 Slides ↓';
+    this.btnToggleDeckEl.textContent = open ? 'Hide Slides ✕' : `Open ${MANUAL_SLIDES.length} Slides ↓`;
     if (open && scrollToDeck) {
       this.containerEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -276,7 +281,7 @@ export class HomePresentationController {
     this.btnToggleGridEl.addEventListener('click', () => {
       this.showAllGrid = !this.showAllGrid;
       this.gridContainerEl.classList.toggle('hidden', !this.showAllGrid);
-      this.btnToggleGridEl.textContent = this.showAllGrid ? 'Hide Slide Grid' : 'All 30 Slides';
+      this.btnToggleGridEl.textContent = this.showAllGrid ? 'Hide Slide Grid' : `All ${MANUAL_SLIDES.length} Slides`;
       if (this.showAllGrid) {
         this.renderThumbnailGrid();
       }
@@ -343,10 +348,11 @@ export class HomePresentationController {
     this.busyExport = true;
     const themeLabel = this.templateTheme === 'ivory' ? 'Light Theme' : 'Dark Theme';
     this.downloadStatusEl.classList.remove('hidden');
+    const totalSlides = MANUAL_SLIDES.length;
     this.downloadStatusEl.textContent =
       format === 'pptx'
-        ? `Generating 30-slide ${themeLabel} PowerPoint (.pptx)...`
-        : `Generating 30-page ${themeLabel} PDF (.pdf)...`;
+        ? `Generating ${totalSlides}-slide ${themeLabel} PowerPoint (.pptx)...`
+        : `Generating ${totalSlides}-page ${themeLabel} PDF (.pdf)...`;
 
     try {
       if (format === 'pptx') {
@@ -508,6 +514,7 @@ export class HomePresentationController {
       ? 'bg-sky-50 border border-sky-400 text-sky-700'
       : 'bg-cyan-500/15 border border-cyan-400/50 text-cyan-300';
 
+    const totalSlides = MANUAL_SLIDES.length;
     const runningHeader = `
       <div class="px-5 sm:px-7 py-3 border-b ${headerBorder} flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -517,7 +524,7 @@ export class HomePresentationController {
           </span>
         </div>
         <div class="font-mono-num text-[10.5px] font-semibold whitespace-nowrap shrink-0 ${accentText}">
-          ${escapeHtml(slide.section.toUpperCase())} · ${String(slide.page).padStart(2, '0')} / 30
+          ${escapeHtml(slide.section.toUpperCase())} · ${String(slide.page).padStart(2, '0')} / ${totalSlides}
         </div>
       </div>`;
 
@@ -525,7 +532,7 @@ export class HomePresentationController {
       <div class="px-5 sm:px-7 py-2.5 border-t ${headerBorder} flex items-center justify-between gap-2 text-[10.5px] font-mono-num shrink-0">
         <span class="${mutedText} truncate">AegisPay Financial Infrastructure Suite</span>
         <span class="font-semibold whitespace-nowrap ${goldText}">Made by Ankur Upadhyay</span>
-        <span class="${mutedText} whitespace-nowrap">Page ${String(slide.page).padStart(2, '0')} of 30</span>
+        <span class="${mutedText} whitespace-nowrap">Page ${String(slide.page).padStart(2, '0')} of ${totalSlides}</span>
       </div>`;
 
     // 1. EXECUTIVE COVER SLIDE (Slide 01)
@@ -538,12 +545,12 @@ export class HomePresentationController {
             <div class="flex items-center gap-2.5">
               <span class="w-9 h-9 rounded-lg flex items-center justify-center font-mono-num text-sm font-bold ${monogramCls}">AP</span>
               <div class="font-mono-num text-[11px] font-semibold tracking-wider ${accentText}">
-                AEGISPAY · OFFICIAL 30-SLIDE MANUAL
+                AEGISPAY · OFFICIAL ${totalSlides}-SLIDE MANUAL
               </div>
             </div>
 
             <h3 class="text-2xl sm:text-4xl font-bold tracking-tight leading-[1.12] text-balance ${titleText}">
-              AegisPay Payment Gateway, ACID Ledger &amp; Fraud Defense Suite
+              AegisPay Payment Gateway, ACID Ledger &amp; 3D Fraud Defense Suite
             </h3>
 
             <p class="text-xs sm:text-sm leading-relaxed ${subText}">
@@ -555,7 +562,7 @@ export class HomePresentationController {
                 MADE BY ANKUR UPADHYAY
               </div>
               <div class="font-mono-num text-[11px] ${mutedText}">
-                30-Slide Interactive Presentation · Demo Login: ID 001 / Password 001
+                ${totalSlides}-Slide Interactive Presentation · Demo Login: ID 001 / Password 001
               </div>
             </div>
           </div>
@@ -569,7 +576,7 @@ export class HomePresentationController {
       return;
     }
 
-    // 2. EXECUTIVE CLOSING & CREDITS SLIDE (Slide 30)
+    // 2. EXECUTIVE CLOSING & CREDITS SLIDE (Slide ${totalSlides})
     if (layout === 'closing') {
       this.stageEl.className = `w-full lg:aspect-[16/9] min-h-[460px] flex flex-col justify-between ${canvasBg}`;
       this.stageEl.innerHTML = `
