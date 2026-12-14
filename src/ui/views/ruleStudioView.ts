@@ -1,4 +1,5 @@
 import type { CompiledPolicyRule } from '../../engine/ruleEngine.ts';
+import { safeFetchJson } from '../../lib/safeFetch.ts';
 
 function escapeHtml(text: string): string {
   return text
@@ -10,19 +11,19 @@ function escapeHtml(text: string): string {
 
 const RULE_PRESETS = [
   {
-    label: 'High-Value Crypto Escrow',
-    text: 'Escrow hold transactions >= $2,000 on high-risk crypto MCC with device velocity >= 5 tx/hr',
+    label: 'High Crypto Amount Hold',
+    text: 'Escrow hold transactions >= ₹2,000 on high-risk crypto MCC with device velocity >= 5 tx/hr',
   },
   {
-    label: 'Impossible Travel 3DS',
-    text: 'Trigger 3DS challenge when geo velocity >= 1200 km/h and amount >= $500',
+    label: 'Fast Travel Check',
+    text: 'Trigger 3DS challenge when geo velocity >= 1200 km/h and amount >= ₹500',
   },
   {
-    label: 'Synthetic Shared Device',
-    text: 'Escrow hold synthetic identity transactions with shared device and amount >= $1,000',
+    label: 'Shared Device Block',
+    text: 'Escrow hold synthetic identity transactions with shared device and amount >= ₹1,000',
   },
   {
-    label: 'SCC Collusion Ring Guard',
+    label: 'Scam Group Guard',
     text: 'Escrow hold any entity detected in an SCC wash-trading ring or geo velocity >= 1800 km/h',
   },
 ];
@@ -52,11 +53,11 @@ export class RuleStudioView {
     this.root.innerHTML = `
       <div class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-sm font-semibold tracking-wide text-slate-100">POLICY RULE BUILDER &amp; 5,000-EVENT BACKTESTER</h2>
-          <p class="text-xs text-slate-400">Write fraud rules in plain English, test them against 5,000 historical transactions, and publish approved rules to the live payment stream.</p>
+          <h2 class="text-sm font-semibold tracking-wide text-slate-100">SAFETY RULE BUILDER &amp; 5,000-PAYMENT TESTER</h2>
+          <p class="text-xs text-slate-400">Write fraud rules in plain English, test them against 5,000 past payments, and turn them on for live protection.</p>
         </div>
         <div id="rs-active-badge" class="px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-mono-num font-semibold">
-          1 LIVE RULE ENFORCING
+          1 LIVE RULE ACTIVE
         </div>
       </div>
 
@@ -64,8 +65,8 @@ export class RuleStudioView {
         <!-- LEFT: COMPILER & AST -->
         <section class="aegis-panel rounded-xl p-4 xl:col-span-5 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">PLAIN-ENGLISH RULE COMPILER</h3>
-            <span class="text-[10px] font-mono-num text-slate-500">STRUCTURED JSON POLICY</span>
+            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">WRITE A SAFETY RULE IN PLAIN ENGLISH</h3>
+            <span class="text-[10px] font-mono-num text-slate-500">AUTO RULE CHECK</span>
           </div>
 
           <div class="flex flex-wrap gap-1.5">
@@ -78,30 +79,30 @@ export class RuleStudioView {
             ).join('')}
           </div>
 
-          <textarea id="rs-policy-input" rows="3" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400/70" placeholder="Describe a risk policy in plain English...">${escapeHtml(RULE_PRESETS[0].text)}</textarea>
+          <textarea id="rs-policy-input" rows="3" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400/70" placeholder="Describe a safety rule in plain English...">${escapeHtml(RULE_PRESETS[0].text)}</textarea>
 
           <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
             <input id="rs-auto-publish" type="checkbox" checked class="accent-cyan-400" />
-            <span>Auto-publish compiled rule to live authorization stream</span>
+            <span>Automatically turn on rule for live payments</span>
           </label>
 
           <div class="flex flex-wrap gap-2">
             <button type="button" id="rs-btn-gemini" class="flex-1 px-3 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/55 text-cyan-200 text-xs font-semibold">
-              Compile Smart Policy
+              Build Smart Rule
             </button>
             <button type="button" id="rs-btn-local" class="flex-1 px-3 py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/55 text-violet-200 text-xs font-semibold">
-              Compile Locally (Instant)
+              Build Rule (Instant)
             </button>
           </div>
 
           <div id="rs-status" class="text-xs font-mono-num bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-slate-400">
-            Ready to compile natural-language policy into verified AST predicates.
+            Ready to turn your plain-English rule into a live safety check.
           </div>
 
           <div class="space-y-1.5 pt-1">
             <div class="flex items-center justify-between text-[11px] font-mono-num">
-              <span class="text-slate-400">COMPILED EXECUTABLE JSON AST</span>
-              <span class="text-cyan-400">DETERMINISTIC EVALUATOR</span>
+              <span class="text-slate-400">RULE LOGIC SUMMARY</span>
+              <span class="text-cyan-400">READY TO RUN</span>
             </div>
             <pre id="rs-ast-code" class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-[11px] font-mono-num text-cyan-200 overflow-x-auto max-h-60 overflow-y-auto"></pre>
           </div>
@@ -111,25 +112,25 @@ export class RuleStudioView {
         <section class="aegis-panel rounded-xl p-4 xl:col-span-7 space-y-4">
           <div>
             <div class="flex items-center justify-between mb-2">
-              <h3 class="text-xs font-semibold tracking-wide text-slate-100">5,000-EVENT HISTORICAL BACKTEST IMPACT</h3>
-              <span class="text-[11px] font-mono-num text-slate-400">CAUGHT FRAUD ($) vs. FALSE POSITIVE (%)</span>
+              <h3 class="text-xs font-semibold tracking-wide text-slate-100">5,000-PAYMENT SAFETY TEST RESULTS</h3>
+              <span class="text-[11px] font-mono-num text-slate-400">MONEY SAVED (₹) vs. FALSE ALARMS (%)</span>
             </div>
             <div id="rs-backtest-kpis" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
           </div>
 
           <div>
             <div class="flex items-center justify-between mb-1.5">
-              <h4 class="text-[11px] font-semibold tracking-wide text-slate-300">SAMPLE MATCHED HISTORICAL EVENTS</h4>
-              <span class="text-[10px] font-mono-num text-slate-500">CORPUS: 5,000 ARCHIVED TRANSACTIONS</span>
+              <h4 class="text-[11px] font-semibold tracking-wide text-slate-300">SAMPLE MATCHED PAST PAYMENTS</h4>
+              <span class="text-[10px] font-mono-num text-slate-500">TESTED ON 5,000 PAST PAYMENTS</span>
             </div>
             <div class="overflow-x-auto border border-slate-800 rounded-lg">
               <table class="w-full text-left border-collapse text-[11px] font-mono-num">
                 <thead class="bg-slate-950 text-slate-400">
                   <tr>
-                    <th class="p-2 border-b border-slate-800">Event ID</th>
+                    <th class="p-2 border-b border-slate-800">Payment ID</th>
                     <th class="p-2 border-b border-slate-800">Amount</th>
-                    <th class="p-2 border-b border-slate-800">Geo Velocity</th>
-                    <th class="p-2 border-b border-slate-800">Ground Truth</th>
+                    <th class="p-2 border-b border-slate-800">Travel Speed</th>
+                    <th class="p-2 border-b border-slate-800">Result</th>
                   </tr>
                 </thead>
                 <tbody id="rs-backtest-samples" class="divide-y divide-slate-800/70"></tbody>
@@ -139,8 +140,8 @@ export class RuleStudioView {
 
           <div class="border-t border-slate-800 pt-3">
             <div class="flex items-center justify-between mb-2">
-              <h3 class="text-xs font-semibold tracking-wide text-slate-100">COMPILED POLICY REGISTRY & LIVE STREAM ENFORCEMENT</h3>
-              <span class="text-[10px] font-mono-num text-slate-400">HOT-SWAP WITHOUT GATEWAY RESTART</span>
+              <h3 class="text-xs font-semibold tracking-wide text-slate-100">ALL SAVED SAFETY RULES</h3>
+              <span class="text-[10px] font-mono-num text-slate-400">TURN ON OR PAUSE ANYTIME</span>
             </div>
             <div id="rs-rules-list" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
           </div>
@@ -181,7 +182,10 @@ export class RuleStudioView {
     this.statusEl.innerHTML = `<span class="text-cyan-300">Compiling & backtesting across 5,000 events via ${escapeHtml(label)}...</span>`;
 
     try {
-      const res = await fetch(endpoint, {
+      const { ok, data } = await safeFetchJson<{
+        rule?: CompiledPolicyRule;
+        rules?: CompiledPolicyRule[];
+      }>(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -189,19 +193,18 @@ export class RuleStudioView {
           publish: this.autoPublishCheck.checked,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        this.statusEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Compilation failed')}.</span> <span class="text-slate-400">You can also run "Compile Locally (Fast)" for deterministic AST synthesis.</span>`;
+      if (!ok || !data.rule) {
+        this.statusEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Rule compilation failed')}.</span> <span class="text-slate-400">You can also run "Build Rule (Instant)".</span>`;
         return;
       }
 
-      if (data.rule?.id) {
+      if (data.rule.id) {
         this.selectedRuleId = data.rule.id;
       }
       if (Array.isArray(data.rules)) {
-        this.update(data.rules as CompiledPolicyRule[]);
+        this.update(data.rules);
       }
-      this.statusEl.innerHTML = `<span class="text-emerald-300 font-semibold">Compiled ${escapeHtml(data.rule.id)} (${escapeHtml(data.rule.compiledBy)})</span> — caught <span class="text-cyan-300">$${Number(data.rule.backtest.caughtFraudUsd).toLocaleString()}</span> fraud at <span class="text-amber-300">${data.rule.backtest.falsePositivePct}%</span> FP rate.`;
+      this.statusEl.innerHTML = `<span class="text-emerald-300 font-semibold">Built ${escapeHtml(data.rule.id)}</span> — caught <span class="text-cyan-300">₹${Number(data.rule.backtest.caughtFraudUsd).toLocaleString('en-IN')}</span> fraud at <span class="text-amber-300">${data.rule.backtest.falsePositivePct}%</span> false alarm rate.`;
       await this.onRefreshDashboard();
     } catch (error) {
       this.statusEl.innerHTML = `<span class="text-rose-400">Error: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
@@ -210,15 +213,17 @@ export class RuleStudioView {
 
   private async togglePublish(ruleId: string, nextPublished: boolean): Promise<void> {
     try {
-      const res = await fetch(`/api/rules/${encodeURIComponent(ruleId)}/publish`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ published: nextPublished }),
-      });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.rules)) {
-        this.update(data.rules as CompiledPolicyRule[]);
-        this.statusEl.innerHTML = `<span class="text-cyan-300">${escapeHtml(ruleId)} ${nextPublished ? 'published to live authorization stream' : 'paused from live enforcement'}.</span>`;
+      const { ok, data } = await safeFetchJson<{ rules?: CompiledPolicyRule[] }>(
+        `/api/rules/${encodeURIComponent(ruleId)}/publish`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ published: nextPublished }),
+        },
+      );
+      if (ok && Array.isArray(data.rules)) {
+        this.update(data.rules);
+        this.statusEl.innerHTML = `<span class="text-cyan-300">${escapeHtml(ruleId)} ${nextPublished ? 'turned on for live payments' : 'paused from live checks'}.</span>`;
         await this.onRefreshDashboard();
       }
     } catch (error) {
@@ -256,8 +261,8 @@ export class RuleStudioView {
       const bt = selected.backtest;
       this.backtestKpiEl.innerHTML = `
         <div class="bg-slate-950/90 border border-emerald-500/30 rounded-lg p-2.5 font-mono-num">
-          <div class="text-[10px] text-slate-400">CAUGHT FRAUD ($)</div>
-          <div class="text-base font-bold text-emerald-300 mt-0.5">$${bt.caughtFraudUsd.toLocaleString()}</div>
+          <div class="text-[10px] text-slate-400">CAUGHT FRAUD (₹)</div>
+          <div class="text-base font-bold text-emerald-300 mt-0.5">₹${bt.caughtFraudUsd.toLocaleString('en-IN')}</div>
           <div class="text-[10px] text-slate-500">${bt.caughtFraudCount} fraud tx blocked</div>
         </div>
         <div class="bg-slate-950/90 border border-amber-500/30 rounded-lg p-2.5 font-mono-num">
@@ -273,7 +278,7 @@ export class RuleStudioView {
         <div class="bg-slate-950/90 border border-violet-500/30 rounded-lg p-2.5 font-mono-num">
           <div class="text-[10px] text-slate-400">FRAUD RECALL</div>
           <div class="text-base font-bold text-violet-300 mt-0.5">${bt.recallPct}%</div>
-          <div class="text-[10px] text-slate-500">of $${bt.totalFraudUsd.toLocaleString()} archive</div>
+          <div class="text-[10px] text-slate-500">of ₹${bt.totalFraudUsd.toLocaleString('en-IN')} archive</div>
         </div>
       `;
 
@@ -284,7 +289,7 @@ export class RuleStudioView {
                 (m) => `
               <tr class="hover:bg-slate-900/60">
                 <td class="p-2 text-cyan-300">${escapeHtml(m.id)}</td>
-                <td class="p-2 text-slate-200">$${m.amountUsd.toFixed(2)}</td>
+                <td class="p-2 text-slate-200">₹${m.amountUsd.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 <td class="p-2 text-slate-300">${m.geoVelocityKmh.toLocaleString()} km/h</td>
                 <td class="p-2">
                   <span class="px-1.5 py-0.5 rounded text-[10px] border ${
@@ -315,7 +320,7 @@ export class RuleStudioView {
                   <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-slate-400">${escapeHtml(r.compiledBy)}</span>
                 </div>
                 <div class="text-[11px] font-mono-num text-slate-400 mt-0.5">
-                  Action: <span class="text-violet-300">${escapeHtml(r.action)}</span> • Live Hits: <span class="text-emerald-300">${r.liveHits}</span> • Caught $${r.backtest.caughtFraudUsd.toLocaleString()} (${r.backtest.falsePositivePct}% FP)
+                  Action: <span class="text-violet-300">${escapeHtml(r.action)}</span> • Live Hits: <span class="text-emerald-300">${r.liveHits}</span> • Caught ₹${r.backtest.caughtFraudUsd.toLocaleString('en-IN')} (${r.backtest.falsePositivePct}% FP)
                 </div>
               </button>
               <button type="button" data-toggle-rule="${escapeHtml(r.id)}" data-next-pub="${r.published ? 'false' : 'true'}" class="rs-toggle-pub px-2.5 py-1 rounded-md border text-[11px] font-mono-num font-semibold shrink-0 ${

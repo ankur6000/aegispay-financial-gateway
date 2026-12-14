@@ -82,12 +82,12 @@ export class DeepMlOpsView {
         <section class="aegis-panel rounded-xl p-4 xl:col-span-7 flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Inductive GraphSAGE 2D Latent Embedding Manifold</h2>
-              <p class="text-xs text-slate-400">Real-time 2-hop neighborhood aggregation projection · Click any point to inspect &amp; highlight in 2D Forensic Graph</p>
+              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Spending Group Map (Safe vs. Risky Users)</h2>
+              <p class="text-xs text-slate-400">Shows normal customer groups in blue and suspicious money rings in red · Click any dot to inspect &amp; highlight</p>
             </div>
             <div class="flex items-center gap-1.5">
               <button type="button" id="btn-gnn-smurf" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-[11px] font-semibold whitespace-nowrap">
-                Trigger Smurfing Evasion
+                Test Split-Payment Trick
               </button>
               <button type="button" id="btn-gnn-reset" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">
                 Reset Zoom
@@ -99,14 +99,14 @@ export class DeepMlOpsView {
             <canvas id="gnn-scatter-canvas" data-testid="gnn-scatter-canvas" class="block w-full h-full cursor-crosshair"></canvas>
             <div id="gnn-hover-tooltip" class="hidden pointer-events-none absolute z-30 w-60 rounded-lg p-2.5 text-[11px] font-mono-num shadow-2xl" style="background: rgba(13, 18, 28, 0.92); border: 1px solid rgba(0, 240, 255, 0.35);"></div>
             <div class="pointer-events-none absolute top-2.5 left-3 flex items-center gap-3 text-[10.5px] font-mono-num text-slate-300">
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00F0FF] inline-block"></span>Legitimate Cluster</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B] inline-block"></span>Step-Up Anomaly</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>Crimson Fraud Manifold</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00F0FF] inline-block"></span>Safe Customers</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B] inline-block"></span>Extra Check</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>Scam Group</span>
             </div>
           </div>
 
           <div id="gnn-node-breakdown" class="rounded-lg bg-slate-950/85 border border-slate-800 p-3 text-xs">
-            <div class="text-slate-400">Click any point in the GraphSAGE latent manifold above to inspect its 2-Hop Neighbor Risk, Shared Device Degree, and Merchant Chargeback Rate.</div>
+            <div class="text-slate-400">Click any dot in the map above to inspect its connected risk, shared phones/devices, and shop dispute rate.</div>
           </div>
         </section>
 
@@ -115,8 +115,8 @@ export class DeepMlOpsView {
           <div class="space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h2 class="text-sm font-semibold tracking-wide text-slate-100">Contextual Bandit (RL) Friction &amp; Revenue Optimizer</h2>
-                <p class="text-xs text-slate-400">LinUCB 4-arm policy balancing customer LTV retention against fraud loss</p>
+                <h2 class="text-sm font-semibold tracking-wide text-slate-100">Approval Speed vs. Fraud Safety Balance</h2>
+                <p class="text-xs text-slate-400">Slide to choose between fast checkouts for buyers and strict fraud blocking</p>
               </div>
               <span id="bandit-mode-label" class="font-mono-num text-[11px] text-cyan-300 font-semibold whitespace-nowrap">Balanced</span>
             </div>
@@ -124,33 +124,33 @@ export class DeepMlOpsView {
             <!-- Interactive Business Risk Appetite Slider -->
             <div class="rounded-lg bg-slate-950/85 border border-cyan-500/30 p-3 space-y-2">
               <div class="flex items-center justify-between text-xs font-mono-num">
-                <span class="text-slate-300 font-semibold">Business Risk Appetite</span>
+                <span class="text-slate-300 font-semibold">Strictness Level</span>
                 <span id="bandit-appetite-val" class="text-cyan-300 font-bold">50 / 100</span>
               </div>
               <input id="bandit-appetite-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Business Risk Appetite Slider" class="w-full accent-cyan-400 cursor-pointer" />
               <div class="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
-                <span>Growth / Low Friction</span>
+                <span>Fast Checkout</span>
                 <span>Balanced</span>
-                <span>Strict Zero-Loss</span>
+                <span>Strict Safety</span>
               </div>
             </div>
 
             <!-- False-Decline vs. Fraud Loss Trade-off KPIs -->
             <div class="grid grid-cols-2 gap-2 font-mono-num">
               <div class="rounded-lg bg-slate-950/80 border border-emerald-500/30 p-2.5">
-                <div class="text-[10px] text-slate-400">Net Retained Revenue</div>
+                <div class="text-[10px] text-slate-400">Safe Sales Kept</div>
                 <div id="bandit-retained-rev" class="text-base font-bold text-emerald-300 mt-0.5">—</div>
               </div>
               <div class="rounded-lg bg-slate-950/80 border border-rose-500/30 p-2.5">
-                <div class="text-[10px] text-slate-400">Fraud Loss Prevented</div>
+                <div class="text-[10px] text-slate-400">Scam Money Saved</div>
                 <div id="bandit-fraud-saved" class="text-base font-bold text-cyan-300 mt-0.5">—</div>
               </div>
               <div class="rounded-lg bg-slate-950/80 border border-amber-500/30 p-2.5">
-                <div class="text-[10px] text-slate-400">False Decline Rate</div>
+                <div class="text-[10px] text-slate-400">Wrongly Blocked Rate</div>
                 <div id="bandit-fd-rate" class="text-base font-bold text-amber-300 mt-0.5">—%</div>
               </div>
               <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5">
-                <div class="text-[10px] text-slate-400">Frictionless Approve</div>
+                <div class="text-[10px] text-slate-400">Instant Approvals</div>
                 <div id="bandit-frictionless" class="text-base font-bold text-slate-100 mt-0.5">—%</div>
               </div>
             </div>
@@ -160,7 +160,7 @@ export class DeepMlOpsView {
           </div>
 
           <div class="border-t border-slate-800 pt-2.5 font-mono-num text-[10.5px] text-slate-400 flex items-center justify-between" id="bandit-cutoffs-bar">
-            <span>Cutoffs — Step-Up: 0.44 · Micro-Hold: 0.67 · Hard Decline: 0.83</span>
+            <span>Limits — OTP Check: 0.44 · Short Hold: 0.67 · Block: 0.83</span>
           </div>
         </section>
       </div>
@@ -171,16 +171,16 @@ export class DeepMlOpsView {
         <section class="aegis-panel rounded-xl p-4 xl:col-span-5 flex flex-col gap-3">
           <div class="flex items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Real-Time Concept Drift Monitor (PSI)</h2>
-              <p class="text-xs text-slate-400">Population Stability Index across live payment feature distributions</p>
+              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Fraud Pattern Change Monitor</h2>
+              <p class="text-xs text-slate-400">Checks if today's spending habits still match what our safety model expects</p>
             </div>
-            <div id="psi-overall-readout" class="font-mono-num text-xs font-bold text-emerald-300">PSI 0.04 · STABLE</div>
+            <div id="psi-overall-readout" class="font-mono-num text-xs font-bold text-emerald-300">CHANGE 0.04 · NORMAL</div>
           </div>
 
           <div id="psi-features-list" class="space-y-2.5"></div>
 
           <div class="text-[11px] font-mono-num text-slate-400 border-t border-slate-800 pt-2.5 flex items-center justify-between">
-            <span>Thresholds: &lt;0.10 Stable · 0.10–0.25 Moderate · &gt;0.25 Severe Drift</span>
+            <span>Status Guide: &lt;0.10 Normal · 0.10–0.25 Shifting · &gt;0.25 Big Change</span>
           </div>
         </section>
 
@@ -188,18 +188,18 @@ export class DeepMlOpsView {
         <section class="aegis-panel rounded-xl p-4 xl:col-span-7 flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Shadow Champion–Challenger Model Router</h2>
-              <p class="text-xs text-slate-400">100% live traffic mirrored across production Champion and shadow Challenger</p>
+              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Main vs. New Backup Safety Model</h2>
+              <p class="text-xs text-slate-400">Tests every live payment on both our active model and a newer backup model</p>
             </div>
             <button type="button" id="btn-promote-challenger" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 text-xs font-semibold whitespace-nowrap">
-              Promote Challenger to Production
+              Make Backup Model Active
             </button>
           </div>
 
           <div id="shadow-models-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
 
           <div class="border-t border-slate-800 pt-2.5 space-y-1.5">
-            <div class="text-[11px] font-mono-num text-slate-400">Audited Deployment &amp; Promotion Log</div>
+            <div class="text-[11px] font-mono-num text-slate-400">Model Switch History</div>
             <div id="deployment-audit-log" class="space-y-1.5 max-h-36 overflow-y-auto pr-1"></div>
           </div>
         </section>
@@ -553,8 +553,8 @@ export class DeepMlOpsView {
       slider.value = String(bandit.riskAppetite);
     }
 
-    setText('#bandit-retained-rev', `$${bandit.netRetainedRevenueUsd.toLocaleString()}`);
-    setText('#bandit-fraud-saved', `$${bandit.fraudLossPreventedUsd.toLocaleString()}`);
+    setText('#bandit-retained-rev', `₹${bandit.netRetainedRevenueUsd.toLocaleString('en-IN')}`);
+    setText('#bandit-fraud-saved', `₹${bandit.fraudLossPreventedUsd.toLocaleString('en-IN')}`);
     setText('#bandit-fd-rate', `${bandit.falseDeclineRatePct.toFixed(2)}%`);
     setText('#bandit-frictionless', `${bandit.frictionlessRatePct.toFixed(1)}%`);
 
@@ -681,8 +681,8 @@ export class DeepMlOpsView {
     if (promoteBtn) {
       promoteBtn.textContent =
         mlops.activeProductionModelId === 'v3.0-challenger'
-          ? 'Rollback to v2.4 Champion'
-          : 'Promote Challenger to Production';
+          ? 'Switch Back to Main Model'
+          : 'Make Backup Model Active';
     }
 
     const logEl = this.root.querySelector('#deployment-audit-log');
@@ -697,7 +697,7 @@ export class DeepMlOpsView {
               <span class="text-emerald-300 font-semibold">${escapeHtml(entry.promotedModelId)}</span>
               <span class="text-slate-400"> · ${escapeHtml(entry.note)}</span>
             </div>
-            <span class="text-slate-500 shrink-0">PSI ${entry.psiAtPromotion.toFixed(3)} · ${new Date(entry.timestamp).toLocaleTimeString('en-US', { hour12: false })}</span>
+            <span class="text-slate-500 shrink-0">PSI ${entry.psiAtPromotion.toFixed(3)} · ${new Date(entry.timestamp).toLocaleTimeString('en-IN', { hour12: false })}</span>
           </div>
         `,
         )

@@ -22,6 +22,7 @@ import {
   analyzeUploadedEvidenceFile,
   compilePolicyRuleWithGemini,
   connectLiveTranslateSession,
+  getAiProviderStatus,
   runAutonomousAgenticAiResolver,
   runMapsGroundedGeoCheck,
   runSearchGroundedIntel,
@@ -37,7 +38,7 @@ const IS_PROD = process.env['NODE_ENV'] === 'production';
 async function bootstrap() {
   const app = express();
   app.use(cors());
-  app.use(express.json({ limit: '20mb' }));
+  app.use(express.json({ limit: '50mb' }));
 
   const sessionSecret =
     process.env['SESSION_SECRET'] || crypto.randomBytes(32).toString('hex');
@@ -100,6 +101,11 @@ async function bootstrap() {
       service: 'aegispay',
       timestamp: Date.now(),
     });
+  });
+
+  app.get('/api/ai/status', async (_req, res) => {
+    const status = await getAiProviderStatus();
+    res.json(status);
   });
 
   // ---------------------------------------------------------------------------
@@ -645,7 +651,7 @@ async function bootstrap() {
   });
 
   app.post('/api/ml/bandit/appetite', (req, res) => {
-    const appetite = Number(req.body?.riskAppetite ?? 50);
+    const appetite = Number(req.body?.riskAppetite ?? req.body?.appetite ?? 50);
     if (!Number.isFinite(appetite) || appetite < 0 || appetite > 100) {
       res.status(400).json({ error: 'riskAppetite must be between 0 and 100.' });
       return;
@@ -927,7 +933,7 @@ async function bootstrap() {
         fileName: String(fileName),
         ledgerContext,
       });
-      res.json({ forensics, ledgerContext, engine: 'gemini-4-hydrogen' });
+      res.json({ forensics, ledgerContext, engine: 'aegis-ai-consensus' });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       res.status(500).json({ error: message });
@@ -962,7 +968,7 @@ async function bootstrap() {
       discrepancies.push({
         type: 'AMOUNT_LEDGER_MISMATCH',
         severity: 'CRITICAL',
-        detail: `Receipt grand total ($${claimedTotal.toFixed(2)}) diverges from ACID Ledger debit ($${ledgerAmt.toFixed(2)}) by $${amountDelta.toFixed(2)}.`,
+        detail: `Receipt grand total (₹${claimedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) diverges from ACID Ledger debit (₹${ledgerAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) by ₹${amountDelta.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
       });
     }
     discrepancies.push({
@@ -989,7 +995,7 @@ async function bootstrap() {
       discrepancies,
       tamperingVerdict: 'TAMPERING_DETECTED' as const,
       confidence: 0.94,
-      rebuttalSummary: `Deterministic forensic cross-check of ${String(fileName)} against Snowflake ${tx?.snowflakeId ?? 'SF-BASELINE'} flags ${discrepancies.length} material anomalies (amount delta $${amountDelta.toFixed(2)}, >18h timestamp drift, and terminal geo mismatch). Recommend deterministic escrow hold and Visa 10.4 / MC-4837 chargeback rebuttal filing.`,
+      rebuttalSummary: `Deterministic forensic cross-check of ${String(fileName)} against Snowflake ${tx?.snowflakeId ?? 'SF-BASELINE'} flags ${discrepancies.length} material anomalies (amount delta ₹${amountDelta.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, >18h timestamp drift, and terminal geo mismatch). Recommend deterministic escrow hold and Visa 10.4 / MC-4837 chargeback rebuttal filing.`,
     };
 
     res.json({
@@ -1056,7 +1062,7 @@ async function bootstrap() {
         });
       } else if (call.name === 'compileAndBacktestRule') {
         const policyText = String(
-          call.args['policyText'] ?? 'Escrow hold transactions >= $2,000 on high-risk crypto MCC',
+          call.args['policyText'] ?? 'Escrow hold transactions >= ₹2,000 on high-risk crypto MCC',
         );
         const publish = Boolean(call.args['publish'] ?? true);
         const parsed = parsePolicyLocally(policyText);
@@ -1069,7 +1075,7 @@ async function bootstrap() {
         results.push({
           name: call.name,
           status: 'EXECUTED',
-          summary: `Compiled ${rule.id} (${rule.conditions.length} predicate(s)) — backtest caught $${rule.backtest.caughtFraudUsd.toLocaleString()} fraud at ${rule.backtest.falsePositivePct}% FP.`,
+          summary: `Compiled ${rule.id} (${rule.conditions.length} predicate(s)) — backtest caught ₹${rule.backtest.caughtFraudUsd.toLocaleString('en-IN')} fraud at ${rule.backtest.falsePositivePct}% FP.`,
           uiAction: { type: 'compileAndBacktestRule', ruleId: rule.id },
         });
       } else if (call.name === 'executeEscrowHold') {
@@ -1085,7 +1091,7 @@ async function bootstrap() {
         results.push({
           name: call.name,
           status: 'EXECUTED',
-          summary: `Committed deterministic escrow hold $${amountUsd.toLocaleString()} (${cardholderId} → ${merchantId}, Snowflake ${pay.transaction.snowflakeId}).`,
+          summary: `Committed deterministic escrow hold ₹${amountUsd.toLocaleString('en-IN')} (${cardholderId} → ${merchantId}, Snowflake ${pay.transaction.snowflakeId}).`,
           uiAction: { type: 'executeEscrowHold', snowflakeId: pay.transaction.snowflakeId },
         });
       }
@@ -1105,7 +1111,7 @@ async function bootstrap() {
       const out = await runWarRoomCopilotWithGemini(prompt, contextSummary);
       const executedResults = executeCopilotTools(out.toolCalls);
       res.json({
-        engine: 'gemini-4-hydrogen',
+        engine: out.providerMode || 'aegis-ai-consensus',
         text: out.text,
         toolCalls: out.toolCalls,
         executedResults,
@@ -1170,7 +1176,7 @@ async function bootstrap() {
       });
     }
     if (lower.includes('hold') || lower.includes('escrow') || lower.includes('freeze')) {
-      const amtMatch = prompt.match(/\$?\s*([\d,]+)/);
+      const amtMatch = prompt.match(/[₹$]?\s*([\d,]+)/);
       const amountUsd = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) : 2400;
       toolCalls.push({
         name: 'executeEscrowHold',
@@ -1220,6 +1226,34 @@ async function bootstrap() {
     res.setHeader('Cache-Control', 'no-store');
     fs.createReadStream(videoFile).pipe(res);
   });
+
+  // ---------------------------------------------------------------------------
+  // Guaranteed JSON Error & 404 Handling for all /api/* routes (never HTML)
+  // ---------------------------------------------------------------------------
+  app.all('/api/{*splat}', (_req, res) => {
+    res.status(404).json({ error: 'Requested API endpoint was not found.' });
+  });
+
+  app.use(
+    (
+      err: { status?: number; statusCode?: number; type?: string; message?: string },
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (req.path.startsWith('/api')) {
+        const status =
+          err.status ?? err.statusCode ?? (err.type === 'entity.too.large' ? 413 : 400);
+        const msg =
+          err.type === 'entity.too.large'
+            ? 'Uploaded file is too large for single request. Please upload a file under 35 MB.'
+            : err.message || 'API request error.';
+        res.status(status).json({ error: msg });
+        return;
+      }
+      next(err);
+    },
+  );
 
   // ---------------------------------------------------------------------------
   // Frontend Mounting (Vite middleware in dev, dist/ in prod)

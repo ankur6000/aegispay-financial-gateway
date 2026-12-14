@@ -149,7 +149,22 @@ export function encodeIso8583Transaction(params: {
   const acqId = '06420190'; // LLVAR len=06 + 420190
   const authId = sha256Hex(`${params.snowflakeId}:${stan}`).slice(0, 6).toUpperCase();
   const respInfo = mapStatusToIso39(params.status);
-  const currencyNumeric = params.currency === 'EUR' ? '978' : params.currency === 'GBP' ? '826' : '840';
+  const currencyNumeric =
+    params.currency === 'EUR'
+      ? '978'
+      : params.currency === 'GBP'
+        ? '826'
+        : params.currency === 'USD'
+          ? '840'
+          : '356';
+  const currencySymbol =
+    params.currency === 'EUR'
+      ? '€'
+      : params.currency === 'GBP'
+        ? '£'
+        : params.currency === 'USD'
+          ? '$'
+          : '₹';
   const netCode = params.status === 'PARTITION_HALTED' ? '302' : '301';
 
   const makeFrame = (mti: '0200' | '0210'): Iso8583Frame => {
@@ -166,7 +181,7 @@ export function encodeIso8583Transaction(params: {
         name: 'Amount, Transaction',
         format: 'n 12',
         rawValue: amountField,
-        decoded: `$${(params.amountCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${params.amountCents} cents)`,
+        decoded: `${currencySymbol}${(params.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${params.amountCents} minor units)`,
       },
       {
         de: 7,
@@ -580,7 +595,7 @@ AegisPay processed live payment traffic at **${t.liveTps} TPS** with **${t.p99La
 | **Error Rate** | ${t.errorRatePct.toFixed(2)}% | ${t.errorRatePct > 1.0 ? 'ELEVATED' : 'NOMINAL'} |
 | **Redis Idempotency Hit Ratio** | ${t.cacheHitRatePct.toFixed(1)}% | ${t.cacheHitRatePct < 88 ? 'WATCH' : 'OPTIMAL'} |
 | **Kafka Consumer Lag** | ${t.kafkaLag} msg | ${t.kafkaLag > 40 ? 'BACKPRESSURE' : 'NOMINAL'} |
-| **Prevented Fraud Volume** | $${t.preventedFraudUsd.toLocaleString()} | ACTIVE GUARD |
+| **Prevented Fraud Volume** | ₹${t.preventedFraudUsd.toLocaleString('en-IN')} | ACTIVE GUARD |
 | **Compute Utilization (CPU / GPU / Mem)** | ${t.cpuUsagePct.toFixed(1)}% / ${t.gpuUsagePct.toFixed(1)}% / ${t.memoryUsedPct.toFixed(1)}% | ${t.cpuUsagePct > 80 ? 'HIGH' : 'NOMINAL'} |
 | **Published Neuro-Symbolic Rules** | ${params.activeRulesCount} active rules | ENFORCED |
 
@@ -598,8 +613,8 @@ AegisPay processed live payment traffic at **${t.liveTps} TPS** with **${t.p99La
 
 ## 4. ACID Double-Entry Ledger & Merkle Audit Proof
 
-- **Total Debits:** $${(t.totalDebitsCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-- **Total Credits:** $${(t.totalCreditsCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+- **Total Debits:** ₹${(t.totalDebitsCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+- **Total Credits:** ₹${(t.totalCreditsCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
 - **Zero-Drift Invariant:** \`${t.ledgerBalanced ? 'PASS (DEBITS == CREDITS)' : 'FAIL'}\`
 - **SHA-256 Merkle Chain Integrity:** \`${t.merkleValid ? 'VERIFIED' : 'INVALID'}\`
 - **Latest Merkle Root Hash:** \`${t.merkleRootHash}\`

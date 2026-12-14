@@ -1,5 +1,6 @@
 import type { ChargebackDossier, PaymentAction, TransactionEvent } from '../../engine/types.ts';
 import { authFetch } from '../../lib/firebase.ts';
+import { inferDocumentMimeType, safeFetchJson } from '../../lib/safeFetch.ts';
 
 function escapeHtml(text: string): string {
   return text
@@ -51,8 +52,8 @@ export class WarRoomView {
     this.root.innerHTML = `
       <div class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-sm font-semibold tracking-wide text-slate-100">CHARGEBACK DISPUTE DESK &amp; RECEIPT VERIFICATION</h2>
-          <p class="text-xs text-slate-400">Automated Evidence Gathering + Receipt Cross-Check → Deterministic Settlement Review &amp; Analyst Override</p>
+          <h2 class="text-sm font-semibold tracking-wide text-slate-100">DISPUTE CASES &amp; RECEIPT CHECKER</h2>
+          <p class="text-xs text-slate-400">Automatic Evidence Review + Fake Receipt Check → Easy Final Approval or Hold</p>
         </div>
         <div id="warroom-status-banner" class="text-xs font-mono-num text-cyan-300"></div>
       </div>
@@ -61,15 +62,15 @@ export class WarRoomView {
       <section class="aegis-panel-violet rounded-xl p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">RECEIPT &amp; INVOICE VERIFICATION (DOCUMENT SCAN + LEDGER CROSS-CHECK)</h3>
-            <p class="text-[11px] text-slate-400">Drop a receipt image (PNG/JPG) or invoice PDF to verify merchant name, line items, tax math, and timestamps against ledger records.</p>
+            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">CHECK A RECEIPT FOR FAKE CHANGES</h3>
+            <p class="text-[11px] text-slate-400">Drop any receipt image (PNG/JPG) or invoice PDF to check if the shop name, total Rupee amount, or time was altered.</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" id="wr-btn-sample-receipt" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-semibold">
-              Generate Sample Tampered Receipt (PNG)
+              Create Sample Fake Receipt (PNG)
             </button>
             <button type="button" id="wr-btn-gemini-audit" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold disabled:opacity-45" disabled>
-              Verify Receipt Against Ledger
+              Check Receipt Against Bank Record
             </button>
           </div>
         </div>
@@ -77,17 +78,17 @@ export class WarRoomView {
         <div class="grid grid-cols-1 xl:grid-cols-12 gap-3">
           <div class="xl:col-span-4 space-y-2">
             <div id="wr-receipt-drop" class="border border-dashed border-cyan-500/40 hover:border-cyan-400/80 bg-slate-950/80 rounded-lg p-3 text-center cursor-pointer transition-colors">
-              <div class="text-xs text-slate-200 font-medium">Drag & drop receipt PNG/JPG or invoice PDF</div>
-              <div class="text-[11px] text-slate-500 mt-0.5">or click to browse local evidence file</div>
+              <div class="text-xs text-slate-200 font-medium">Drag & drop a receipt photo or invoice PDF</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">or click to choose a file from your computer</div>
               <input id="wr-receipt-input" type="file" accept="image/png,image/jpeg,application/pdf" class="hidden" />
             </div>
             <div id="wr-receipt-preview" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono-num text-slate-400 min-h-[84px] flex items-center justify-center">
-              No receipt staged yet. Upload a file or generate a sample tampered receipt.
+              No receipt uploaded yet. Upload a file or click "Create Sample Fake Receipt".
             </div>
           </div>
 
           <div id="wr-receipt-result" class="xl:col-span-8 bg-slate-950/85 border border-slate-800 rounded-lg p-3 text-xs text-slate-400">
-            Structured forensic findings (extracted line items, ledger amount delta, timestamp drift, geo-mismatch, and Visa/MC rebuttal summary) will appear here.
+            Clear check results (item list, amount difference in ₹, time mismatch, and bank summary) will appear here.
           </div>
         </div>
       </section>
@@ -95,12 +96,12 @@ export class WarRoomView {
       <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <section class="aegis-panel rounded-xl p-4 xl:col-span-4 space-y-4">
           <div>
-            <h3 class="text-xs font-semibold tracking-wide text-slate-200 mb-2">ARBITRATED CHARGEBACK DOSSIERS</h3>
+            <h3 class="text-xs font-semibold tracking-wide text-slate-200 mb-2">OPEN DISPUTE CASES</h3>
             <div id="warroom-dossier-list" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
           </div>
 
           <div class="border-t border-slate-800 pt-3">
-            <h3 class="text-xs font-semibold tracking-wide text-slate-200 mb-2">RECENT HIGH-RISK TRANSACTIONS</h3>
+            <h3 class="text-xs font-semibold tracking-wide text-slate-200 mb-2">RECENT HIGH-RISK PAYMENTS</h3>
             <div id="warroom-tx-queue" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
           </div>
         </section>
@@ -132,7 +133,7 @@ export class WarRoomView {
         const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
         this.uploadedReceipt = {
           base64Data,
-          mimeType: file.type || 'image/png',
+          mimeType: inferDocumentMimeType(file),
           fileName: file.name,
           dataUrl,
         };
@@ -269,7 +270,11 @@ export class WarRoomView {
     this.receiptResultEl.innerHTML = `<div class="font-mono-num text-cyan-300">Running ${isGemini ? 'Gemini Multimodal Vision' : 'Deterministic Ledger Cross-Check'} on ${escapeHtml(this.uploadedReceipt.fileName)}...</div>`;
 
     try {
-      const res = await fetch(endpoint, {
+      const { ok, data } = await safeFetchJson<{
+        forensics?: Record<string, unknown>;
+        ledgerContext?: Record<string, unknown>;
+        engine?: string;
+      }>(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -280,14 +285,20 @@ export class WarRoomView {
           sampleMetadata: this.uploadedReceipt.sampleMetadata,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        this.receiptResultEl.innerHTML = `<div class="text-rose-400 font-mono-num">${escapeHtml(data.error || 'Forensic audit failed')}</div>`;
+      if (!ok || !data.forensics || !data.ledgerContext) {
+        this.receiptResultEl.innerHTML = `<div class="text-rose-400 font-mono-num">${escapeHtml(data.error || 'Receipt check failed')}</div>`;
         return;
       }
 
-      const f = data.forensics;
-      const ctx = data.ledgerContext;
+      const f = data.forensics as {
+        tamperingVerdict: string;
+        merchantName: string;
+        extractedTotalUsd: number;
+        confidence?: number;
+        rebuttalSummary: string;
+        discrepancies?: Array<{ type: string; severity: string; detail: string }>;
+      };
+      const ctx = data.ledgerContext as { amountUsd: number };
       const verdictClass =
         f.tamperingVerdict === 'VERIFIED_CONSISTENT'
           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
@@ -318,8 +329,8 @@ export class WarRoomView {
               <span class="text-[10px] text-slate-500">via ${escapeHtml(String(data.engine))}</span>
             </div>
             <div class="font-mono-num text-[11px] text-slate-300">
-              Receipt: <span class="text-rose-300 font-semibold">$${Number(f.extractedTotalUsd).toFixed(2)}</span>
-              vs Ledger: <span class="text-emerald-300 font-semibold">$${Number(ctx.amountUsd).toFixed(2)}</span>
+              Receipt: <span class="text-rose-300 font-semibold">₹${Number(f.extractedTotalUsd).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              vs Ledger: <span class="text-emerald-300 font-semibold">₹${Number(ctx.amountUsd).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               • Conf: <span class="text-cyan-300">${Math.round(Number(f.confidence ?? 0.9) * 100)}%</span>
             </div>
           </div>
@@ -444,7 +455,7 @@ export class WarRoomView {
         <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-950/80 border border-slate-800 text-xs font-mono-num">
           <div class="min-w-0">
             <div class="text-slate-200 truncate">${escapeHtml(tx.cardholderId)} → ${escapeHtml(tx.merchantId)}</div>
-            <div class="text-[11px] text-slate-400">$${(tx.amountCents / 100).toFixed(2)} • Risk ${(tx.risk.ensembleRiskScore * 100).toFixed(0)}%</div>
+            <div class="text-[11px] text-slate-400">₹${(tx.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} • Risk ${(tx.risk.ensembleRiskScore * 100).toFixed(0)}%</div>
           </div>
           <button type="button" data-tx="${escapeHtml(tx.snowflakeId)}" class="run-triage-btn px-2 py-1 rounded bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/40 text-violet-200 text-[11px] shrink-0">Triage</button>
         </div>
@@ -512,12 +523,12 @@ export class WarRoomView {
       <div class="space-y-2">${stepsHtml}</div>
 
       <div class="bg-slate-950/90 border border-violet-500/30 rounded-lg p-3">
-        <div class="text-xs font-semibold text-violet-300 mb-1">SIGNED CHARGEBACK EVIDENCE DOSSIER</div>
+        <div class="text-xs font-semibold text-violet-300 mb-1">CASE EVIDENCE SUMMARY</div>
         <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(d.narrativeSummary)}</p>
       </div>
 
       <div class="border-t border-slate-800 pt-3">
-        <div class="text-xs font-semibold text-slate-300 mb-2">HUMAN-IN-THE-LOOP (HITL) DETERMINISTIC ARBITRATION OVERRIDE</div>
+        <div class="text-xs font-semibold text-slate-300 mb-2">MANUAL ANALYST DECISION (OVERRIDE)</div>
         <div class="flex flex-wrap gap-2">
           ${(['AUTO_SETTLE', 'TRIGGER_3DS_CHALLENGE', 'DETERMINISTIC_ESCROW_HOLD', 'ESCALATE_TO_HUMAN_ANALYST'] as PaymentAction[])
             .map(

@@ -6,8 +6,21 @@ class AcousticAlertEngine {
   private activeTimers: number[] = [];
   private listeners = new Set<MuteListener>();
   private sirenActiveUntilMs = 0;
+  private gestureBound = false;
 
-  muted = true; // Starts muted until user enables or toggles audio, avoiding unexpected autoplay blocks
+  muted = false; // Armed by default so 3D Hacker Defense 5s alarm always plays cleanly after user interaction
+
+  bindGlobalGestureUnlock(): void {
+    if (typeof window === 'undefined' || this.gestureBound) return;
+    this.gestureBound = true;
+    const unlock = () => {
+      if (!this.muted) {
+        this.ensureContext();
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+  }
 
   onMuteChange(listener: MuteListener): () => void {
     this.listeners.add(listener);
@@ -50,23 +63,31 @@ class AcousticAlertEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const trigger = () => {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
 
-    osc.type = severity === 'critical' ? 'triangle' : 'sine';
-    const baseFreq = severity === 'critical' ? 880 : severity === 'warning' ? 660 : 520;
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.08);
+      osc.type = severity === 'critical' ? 'triangle' : 'sine';
+      const baseFreq = severity === 'critical' ? 880 : severity === 'warning' ? 660 : 520;
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.18, now + 0.08);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    };
+
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(trigger).catch(() => {});
+    } else {
+      trigger();
+    }
   }
 
   playSonarPing(): void {
@@ -106,6 +127,21 @@ class AcousticAlertEngine {
 
     this.stopCyberAlert();
     this.sirenActiveUntilMs = performance.now() + 5050;
+
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(() => {
+          if (!this.muted) this.scheduleCyberAlert5s(ctx);
+        })
+        .catch(() => {});
+    } else {
+      this.scheduleCyberAlert5s(ctx);
+    }
+    return true;
+  }
+
+  private scheduleCyberAlert5s(ctx: AudioContext): void {
     const base = ctx.currentTime + 0.02;
 
     // 8 crisp warning pulses spanning ~0.0s .. 4.0s (every 0.5s)
@@ -121,7 +157,6 @@ class AcousticAlertEngine {
       osc.frequency.exponentialRampToValueAtTime(fHigh, start + 0.22);
       osc.frequency.exponentialRampToValueAtTime(fLow, start + 0.42);
 
-      // Gentle master filter via gain envelope so alert is crisp, audible, non-harsh
       gain.gain.setValueAtTime(0.0001, start);
       gain.gain.exponentialRampToValueAtTime(0.045, start + 0.03);
       gain.gain.setValueAtTime(0.04, start + 0.32);
@@ -160,7 +195,6 @@ class AcousticAlertEngine {
       this.sirenActiveUntilMs = 0;
     }, 5200);
     this.activeTimers.push(cleanupId);
-    return true;
   }
 
   stopCyberAlert(): void {

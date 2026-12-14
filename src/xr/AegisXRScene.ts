@@ -378,11 +378,11 @@ export class AegisXRScene extends xb.Script {
 
   private buildSpatialCard(): void {
     this.cardStatusText = new xb.UIText({
-      text: 'LEDGER INVARIANT: BALANCED • 6 SHARDS ONLINE',
+      text: 'BOOKS BALANCED • ALL 6 SERVERS ONLINE',
       style: { fontSize: 16, color: '#10B981', textAlign: 'center' },
     });
     this.cardMetricText = new xb.UIText({
-      text: 'TPS: 512 | p99: 31.8ms | SCC Rings: 1',
+      text: 'Speed: 512 /sec | Check: 31.8ms | Scam Rings: 1',
       style: { fontSize: 18, fontWeight: 'bold', color: '#E6EDF7', textAlign: 'center' },
     });
 
@@ -399,7 +399,7 @@ export class AegisXRScene extends xb.Script {
       },
       children: [
         new xb.UIText({
-          text: 'AEGISPAY SHARD TOPOLOGY',
+          text: 'AEGISPAY 3D BANK VIEW',
           style: { fontSize: 22, fontWeight: 'bold', color: '#00F0FF', textAlign: 'center' },
         }),
         this.cardMetricText,
@@ -408,7 +408,7 @@ export class AegisXRScene extends xb.Script {
           style: { width: '100%', flexDirection: 'row', gap: 10 },
           children: [
             new xb.UIButton({
-              label: 'Toggle Spin',
+              label: 'Pause / Spin',
               icon: 'autorenew',
               style: {
                 flexGrow: 1,
@@ -422,7 +422,7 @@ export class AegisXRScene extends xb.Script {
               },
             }),
             new xb.UIButton({
-              label: 'Simulate Ring',
+              label: 'Test Scam Ring',
               icon: 'warning',
               style: {
                 flexGrow: 1,
@@ -460,12 +460,12 @@ export class AegisXRScene extends xb.Script {
       this.fraudRingMesh.visible = this.sccAlertActive;
     }
     if (this.cardMetricText) {
-      this.cardMetricText.text = `TPS: ${params.tps} | p99: ${params.p99Ms.toFixed(1)}ms | SCC Rings: ${params.sccRings}`;
+      this.cardMetricText.text = `Speed: ${params.tps} /sec | Check: ${params.p99Ms.toFixed(1)}ms | Scam Rings: ${params.sccRings}`;
     }
     if (this.cardStatusText) {
       this.cardStatusText.text = params.balanced
-        ? `LEDGER INVARIANT: BALANCED • ${params.shards.filter((s) => s.healthy).length}/${params.shards.length} SHARDS`
-        : 'LEDGER INVARIANT VIOLATION';
+        ? `BOOKS BALANCED • ${params.shards.filter((s) => s.healthy).length}/${params.shards.length} SERVERS ONLINE`
+        : 'BOOK BALANCE WARNING';
     }
     for (const tower of this.shardTowers) {
       const shard = params.shards.find((s) => s.id === tower.nodeId);

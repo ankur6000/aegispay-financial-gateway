@@ -57,39 +57,39 @@ export class BiometricsLabView {
           <div class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 class="text-sm font-semibold tracking-wide text-slate-100">Behavioral Biometrics Checkout Sandbox</h2>
-                <p class="text-xs text-slate-400">Move your cursor over the card and type naturally to test real-time Human vs. Bot classification</p>
+                <h2 class="text-sm font-semibold tracking-wide text-slate-100">Human vs. Robot Checkout Test</h2>
+                <p class="text-xs text-slate-400">Move your mouse over the card and type naturally to see how we tell a real person apart from a computer bot</p>
               </div>
             </div>
 
             <div id="bio-checkout-surface" class="rounded-xl p-4 space-y-3.5 border border-cyan-500/30 bg-[#080C15] relative overflow-hidden">
               <div class="flex items-center justify-between font-mono-num text-[11px] text-slate-400">
-                <span>AEGISPAY CHECKOUT SENSOR</span>
-                <span id="bio-sample-count" class="text-cyan-300">0 pts · 0 keys</span>
+                <span>LIVE CHECKOUT SENSOR</span>
+                <span id="bio-sample-count" class="text-cyan-300">0 moves · 0 keys</span>
               </div>
 
               <div class="space-y-1">
-                <label for="bio-cardholder-input" class="block text-[11px] text-slate-300 font-medium">Cardholder Name (Test Input)</label>
-                <input id="bio-cardholder-input" type="text" autocomplete="off" placeholder="Type any name here to capture dwell &amp; flight timing..." class="w-full rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-400 px-3 py-2 text-xs font-mono-num text-slate-100 focus:outline-none" />
+                <label for="bio-cardholder-input" class="block text-[11px] text-slate-300 font-medium">Name on Card (Test Typing)</label>
+                <input id="bio-cardholder-input" type="text" autocomplete="off" placeholder="Type any name to check your natural typing rhythm..." class="w-full rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-400 px-3 py-2 text-xs font-mono-num text-slate-100 focus:outline-none" />
               </div>
 
               <div class="grid grid-cols-2 gap-2.5">
                 <div class="space-y-1">
-                  <label for="bio-card-ref" class="block text-[11px] text-slate-300 font-medium">Card Reference (Demo)</label>
+                  <label for="bio-card-ref" class="block text-[11px] text-slate-300 font-medium">Demo Card Number</label>
                   <input id="bio-card-ref" type="text" autocomplete="off" value="4532 •••• •••• 8841" class="w-full rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-400 px-3 py-2 text-xs font-mono-num text-slate-200 focus:outline-none" />
                 </div>
                 <div class="space-y-1">
-                  <span class="block text-[11px] text-slate-300 font-medium">Checkout Amount</span>
+                  <span class="block text-[11px] text-slate-300 font-medium">Payment Amount</span>
                   <div class="rounded-lg bg-slate-900/90 border border-slate-800 px-3 py-2 text-xs font-mono-num text-emerald-300 font-semibold">₹915.00</div>
                 </div>
               </div>
 
               <div class="flex flex-wrap gap-2 pt-1">
                 <button type="button" id="btn-sim-headless-bot" class="flex-1 py-2 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-xs font-semibold whitespace-nowrap">
-                  Simulate Headless Bot Script
+                  Test Fake Robot Script
                 </button>
                 <button type="button" id="btn-bio-reset" class="py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-medium whitespace-nowrap">
-                  Reset Telemetry
+                  Clear Test
                 </button>
               </div>
             </div>
@@ -98,7 +98,7 @@ export class BiometricsLabView {
           </div>
 
           <div class="text-[11px] text-slate-400 leading-relaxed border-t border-slate-800 pt-3">
-            The classifier extracts angular curvature entropy across DOM pointer vectors, cursor velocity variance, and keystroke dwell/flight standard deviation without storing raw PII.
+            Humans move the mouse in natural curves and type with small speed variations. Automated hacker scripts jump in straight lines with identical key timing — and get blocked without saving any private personal data.
           </div>
         </section>
 
@@ -106,17 +106,17 @@ export class BiometricsLabView {
         <section class="aegis-panel rounded-xl p-5 xl:col-span-7 flex flex-col gap-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Live Human vs. Headless Bot Classifier</h2>
-              <p class="text-xs text-slate-400">Real-time probability inference &amp; cursor smoothness sparkline</p>
+              <h2 class="text-sm font-semibold tracking-wide text-slate-100">Live Person vs. Robot Check</h2>
+              <p class="text-xs text-slate-400">Real-time human confidence &amp; mouse movement smoothness chart</p>
             </div>
-            <div id="bio-classification-label" class="font-mono-num text-xs font-bold text-emerald-300">HUMAN VERIFIED</div>
+            <div id="bio-classification-label" class="font-mono-num text-xs font-bold text-emerald-300">REAL PERSON VERIFIED</div>
           </div>
 
           <!-- Probability Bar -->
           <div class="rounded-lg bg-slate-950/85 border border-slate-800 p-3.5 space-y-2 font-mono-num">
             <div class="flex items-center justify-between text-xs">
-              <span class="text-emerald-300 font-semibold">Human Probability: <span id="bio-human-pct">86.0%</span></span>
-              <span class="text-rose-400 font-semibold">Headless Bot Probability: <span id="bio-bot-pct">14.0%</span></span>
+              <span class="text-emerald-300 font-semibold">Real Person Score: <span id="bio-human-pct">86.0%</span></span>
+              <span class="text-rose-400 font-semibold">Robot Script Score: <span id="bio-bot-pct">14.0%</span></span>
             </div>
             <div class="h-3 rounded-full bg-slate-900 overflow-hidden flex">
               <div id="bio-human-bar" class="h-full bg-emerald-400 transition-all duration-200" style="width: 86%"></div>
@@ -128,19 +128,19 @@ export class BiometricsLabView {
           <!-- 4 Kinematic Telemetry Cards -->
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono-num">
             <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5">
-              <div class="text-[10px] text-slate-400">Curvature Entropy</div>
+              <div class="text-[10px] text-slate-400">Mouse Curve Variety</div>
               <div id="bio-curvature" class="text-base font-bold text-cyan-300 mt-0.5">0.000</div>
             </div>
             <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5">
-              <div class="text-[10px] text-slate-400">Velocity Variance</div>
+              <div class="text-[10px] text-slate-400">Speed Variation</div>
               <div id="bio-vel-var" class="text-base font-bold text-violet-300 mt-0.5">0.000</div>
             </div>
             <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5">
-              <div class="text-[10px] text-slate-400">Keystroke Dwell σ</div>
+              <div class="text-[10px] text-slate-400">Key Press Time Gap</div>
               <div id="bio-dwell-std" class="text-base font-bold text-emerald-300 mt-0.5">0.0 ms</div>
             </div>
             <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2.5">
-              <div class="text-[10px] text-slate-400">Keystroke Flight σ</div>
+              <div class="text-[10px] text-slate-400">Between-Key Rhythm</div>
               <div id="bio-flight-std" class="text-base font-bold text-amber-300 mt-0.5">0.0 ms</div>
             </div>
           </div>
@@ -148,11 +148,11 @@ export class BiometricsLabView {
           <!-- Real-Time Trajectory Path & Smoothness Sparkline Canvases -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div class="rounded-lg bg-[#05070B] border border-slate-800 p-2.5 space-y-1.5">
-              <div class="text-[10.5px] font-mono-num text-slate-400">Captured Pointer Trajectory Map</div>
+              <div class="text-[10.5px] font-mono-num text-slate-400">Mouse Movement Path</div>
               <canvas id="bio-trajectory-canvas" width="340" height="140" class="w-full h-36 block rounded"></canvas>
             </div>
             <div class="rounded-lg bg-[#05070B] border border-slate-800 p-2.5 space-y-1.5">
-              <div class="text-[10.5px] font-mono-num text-slate-400">Cursor Velocity &amp; Smoothness Sparkline</div>
+              <div class="text-[10.5px] font-mono-num text-slate-400">Cursor Speed &amp; Smoothness Graph</div>
               <canvas id="bio-spark-canvas" width="340" height="140" class="w-full h-36 block rounded"></canvas>
             </div>
           </div>

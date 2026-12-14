@@ -1,4 +1,9 @@
 import Graph from 'graphology';
+import {
+  computeOllivierRicciGraph,
+  type RicciEdgeMetric,
+  type RicciSummary,
+} from '../engine/frontierMath.ts';
 import type { GraphEdgeData, GraphNodeData } from '../engine/types.ts';
 import {
   computeLinkDistance,
@@ -71,6 +76,8 @@ export class TransactionTopologyGraph {
   private hoveredNodeId: string | null = null;
   private filterRingOnly = false;
   private filterCommunity: number | null = null;
+  private ricciLensEnabled = false;
+  private ricciSummary: RicciSummary | null = null;
   private highlightedPath = new Set<string>();
   private highlightedEdgePairs = new Set<string>();
   private onSelectCallback?: (ev: GraphSelectionEvent | null) => void;
@@ -109,6 +116,7 @@ export class TransactionTopologyGraph {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'block w-full h-full cursor-grab active:cursor-grabbing';
     this.canvas.setAttribute('data-testid', 'topology-canvas');
+    this.canvas.setAttribute('data-ricci-lens', 'false');
     this.container.appendChild(this.canvas);
 
     const ctx = this.canvas.getContext('2d');
@@ -327,6 +335,14 @@ export class TransactionTopologyGraph {
           ? 'text-amber-300'
           : 'text-emerald-400';
     const ringColor = n.inFraudRing ? '#EF4444' : KIND_COLOR[n.kind];
+    const nodeKappa = this.ricciSummary?.nodeMinCurvature.get(n.id);
+    const kappaBadge =
+      nodeKappa !== undefined
+        ? `<div class="mt-1.5 flex items-center justify-between font-mono-num text-[10px]">
+            <span class="text-slate-400">RICCI κ(min)</span>
+            <span class="${nodeKappa < -0.15 ? 'text-violet-300 font-bold' : 'text-emerald-300'}">${nodeKappa >= 0 ? '+' : ''}${nodeKappa.toFixed(2)} ${nodeKappa < -0.15 ? '(BOTTLENECK)' : '(CLUSTER)'}</span>
+          </div>`
+        : '';
 
     this.tooltipEl.innerHTML = `
       <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-700/70">
@@ -344,7 +360,7 @@ export class TransactionTopologyGraph {
         </div>
         <div class="bg-slate-950/80 border border-slate-800 rounded px-2 py-1">
           <div class="text-[9px] text-slate-500">24H VELOCITY</div>
-          <div class="text-cyan-300 font-semibold">${n.txCount} tx • $${Math.round(n.volumeUsd).toLocaleString()}</div>
+          <div class="text-cyan-300 font-semibold">${n.txCount} tx • ₹${Math.round(n.volumeUsd).toLocaleString('en-IN')}</div>
         </div>
       </div>
       <div class="mt-2 flex items-center justify-between font-mono-num text-[10px]">
@@ -355,6 +371,7 @@ export class TransactionTopologyGraph {
             : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
         }">${n.inFraudRing ? `ACTIVE RING #${n.sccId ?? 1}` : 'CLEAN / NONE'}</span>
       </div>
+      ${kappaBadge}
     `;
 
     this.tooltipEl.classList.remove('hidden');
@@ -456,9 +473,12 @@ export class TransactionTopologyGraph {
       };
     });
 
+    this.ricciSummary = computeOllivierRicciGraph(nodes, validEdges);
+
     this.canvas.setAttribute('data-node-count', String(this.renderNodes.size));
     const sccCount = nodes.filter((n) => n.inFraudRing).length;
     this.canvas.setAttribute('data-scc-nodes', String(sccCount));
+    this.canvas.setAttribute('data-ricci-bottlenecks', String(this.ricciSummary.bottleneckCount));
 
     if (prevCoords.size === 0) {
       const simNodes = [...this.renderNodes.values()];
@@ -546,6 +566,19 @@ export class TransactionTopologyGraph {
   setRingOnlyFilter(enabled: boolean): void {
     this.filterRingOnly = enabled;
     this.canvas.setAttribute('data-filter-ring', enabled ? 'true' : 'false');
+  }
+
+  setRicciLens(enabled: boolean): void {
+    this.ricciLensEnabled = enabled;
+    this.canvas.setAttribute('data-ricci-lens', enabled ? 'true' : 'false');
+  }
+
+  isRicciLensEnabled(): boolean {
+    return this.ricciLensEnabled;
+  }
+
+  getRicciSummary(): RicciSummary | null {
+    return this.ricciSummary;
   }
 
   setCommunityFilter(communityId: number | null): void {
@@ -697,15 +730,42 @@ export class TransactionTopologyGraph {
         re.parallelCount,
       );
 
-      this.drawDirectedEdge(ctx, re, p1.x, p1.y, cp.cx, cp.cy, p2.x, p2.y, dst, onPath, hasSpotlight, timeSec);
+      const ricciMetric = this.ricciSummary?.edges.get(re.data.id);
+      if (this.ricciLensEnabled && ricciMetric?.isBottleneck) {
+        this.drawRicciBottleneckEdge(ctx, re, ricciMetric, p1.x, p1.y, p2.x, p2.y, dst, timeSec);
+      } else {
+        this.drawDirectedEdge(
+          ctx,
+          re,
+          p1.x,
+          p1.y,
+          cp.cx,
+          cp.cy,
+          p2.x,
+          p2.y,
+          dst,
+          onPath,
+          hasSpotlight,
+          timeSec,
+          ricciMetric,
+        );
+      }
     }
 
-    // 2. Draw Pulsing Concentric Radar Rings on active SCC Ring nodes
+    // 2. Draw Pulsing Concentric Radar Rings on active SCC Ring nodes (+ Ricci Gravity Field Rings)
     for (const rn of this.renderNodes.values()) {
-      if (!rn.inFraudRing || !this.isNodeVisible(rn)) continue;
+      if (!this.isNodeVisible(rn)) continue;
       const sp = this.worldToScreen(rn.x, rn.y);
       const sr = rn.radius * Math.pow(this.zoom, 0.35);
-      this.drawSccRadarPulse(ctx, sp.x, sp.y, sr, rn.alpha, timeSec, rn.data.communityId);
+      if (this.ricciLensEnabled) {
+        const minK = this.ricciSummary?.nodeMinCurvature.get(rn.id) ?? 0;
+        if (minK < -0.15) {
+          this.drawRicciGravitationalRings(ctx, sp.x, sp.y, sr, rn.alpha, timeSec, minK);
+        }
+      }
+      if (rn.inFraudRing) {
+        this.drawSccRadarPulse(ctx, sp.x, sp.y, sr, rn.alpha, timeSec, rn.data.communityId);
+      }
     }
 
     // 3. Draw Crisp Micro-Nodes (#05070B core, 1.8px colored ring, shadowBlur = 12 via cached sprite)
@@ -852,9 +912,11 @@ export class TransactionTopologyGraph {
     onPath: boolean,
     hasSpotlight: boolean,
     timeSec: number,
+    ricciMetric?: RicciEdgeMetric,
   ): void {
     const isRing = re.data.inFraudRing;
     const dstScreenR = dst.radius * Math.pow(this.zoom, 0.35);
+    const positiveCluster = Boolean(this.ricciLensEnabled && ricciMetric && ricciMetric.curvature >= 0.15);
 
     ctx.save();
     if (onPath) {
@@ -873,6 +935,10 @@ export class TransactionTopologyGraph {
       ctx.shadowBlur = 10;
       ctx.setLineDash([7, 5]);
       ctx.lineDashOffset = -timeSec * 36;
+    } else if (positiveCluster) {
+      ctx.globalAlpha = Math.max(0.38, re.alpha * 0.72);
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+      ctx.lineWidth = 1.25;
     } else {
       ctx.globalAlpha = re.alpha;
       // Normal edges: thin 0.8px subtle quadratic Bezier curves
@@ -935,6 +1001,130 @@ export class TransactionTopologyGraph {
       }
     }
 
+    ctx.restore();
+  }
+
+  private drawRicciBottleneckEdge(
+    ctx: CanvasRenderingContext2D,
+    re: RenderEdge,
+    metric: RicciEdgeMetric,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    dst: RenderNode,
+    timeSec: number,
+  ): void {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.max(24, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+    const severity = Math.min(1, Math.abs(metric.curvature));
+    const pinchAmp = (9 + severity * 14) * (0.75 + 0.25 * Math.sin(timeSec * 5.2 + re.parallelIndex));
+
+    const samplePoint = (t: number) => {
+      const bx = x1 + dx * t;
+      const by = y1 + dy * t;
+      const pinchWave = Math.sin(Math.PI * t) * Math.sin(t * Math.PI * 3.0 - timeSec * 5.4);
+      const offset = pinchWave * pinchAmp * (re.parallelIndex % 2 === 0 ? 1 : -1);
+      return {
+        x: bx + nx * offset,
+        y: by + ny * offset,
+      };
+    };
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.45, re.alpha);
+    const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+    grad.addColorStop(0, '#7C3AED');
+    grad.addColorStop(0.5, '#EC4899');
+    grad.addColorStop(1, '#EF4444');
+
+    const segments = 16;
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= segments; i++) {
+      pts.push(samplePoint(i / segments));
+    }
+
+    // Outer translucent glow pass (fast 60fps substitute for shadowBlur)
+    ctx.strokeStyle = 'rgba(124, 58, 237, 0.28)';
+    ctx.lineWidth = (2.0 + severity * 1.3) * 2.6;
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.stroke();
+
+    // Inner razor gradient pinch curve
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.0 + severity * 1.3;
+    ctx.stroke();
+
+    // Accelerated energy packets funneling rapidly through negative-curvature bottlenecks
+    const packetSpeed = 1.25 + severity * 0.95;
+    const packetCount = 3;
+    for (let p = 0; p < packetCount; p++) {
+      const phase = (timeSec * packetSpeed + p / packetCount + re.parallelIndex * 0.17) % 1;
+      const pt = samplePoint(phase);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 5.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = phase > 0.45 && phase < 0.65 ? '#FDE68A' : '#F472B6';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const mid = samplePoint(0.5);
+    const dstScreenR = dst.radius * Math.pow(this.zoom, 0.35);
+    if (len > dstScreenR * 4 + 40) {
+      ctx.shadowBlur = 0;
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      const txt = `κ=${metric.curvature.toFixed(2)}`;
+      const tw = ctx.measureText(txt).width + 8;
+      ctx.fillStyle = 'rgba(13, 18, 28, 0.92)';
+      ctx.strokeStyle = 'rgba(124, 58, 237, 0.72)';
+      ctx.lineWidth = 1;
+      this.roundRect(ctx, mid.x - tw / 2, mid.y - 8, tw, 15, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F5D0FE';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, mid.x, mid.y);
+    }
+    ctx.restore();
+  }
+
+  private drawRicciGravitationalRings(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    baseRadius: number,
+    alpha: number,
+    timeSec: number,
+    minKappa: number,
+  ): void {
+    ctx.save();
+    const intensity = Math.min(1, Math.abs(minKappa));
+    for (let ring = 0; ring < 3; ring++) {
+      const phase = (timeSec * 0.9 + ring * 0.33) % 1;
+      const r = baseRadius + 4 + phase * (22 + intensity * 12);
+      const a = (1 - phase) * 0.62 * alpha;
+      if (a <= 0.02) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.strokeStyle =
+        ring % 2 === 0
+          ? `rgba(124, 58, 237, ${a.toFixed(3)})`
+          : `rgba(239, 68, 68, ${a.toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

@@ -14,19 +14,19 @@ test('Ollivier-Ricci curvature distinguishes dense clusters (+) from mule bridge
   const mkNode = (id: string, inFraudRing = false): GraphNodeData => ({
     id,
     label: id,
-    role: 'USER',
-    shardId: 0,
+    kind: 'CARDHOLDER',
+    volumeUsd: 1000,
+    txCount: 5,
+    baseRisk: inFraudRing ? 0.9 : 0.1,
+    propagatedRisk: inFraudRing ? 0.9 : 0.1,
+    communityId: 1,
+    inFraudRing,
+    sccId: inFraudRing ? 1 : null,
+    country: 'IN',
+    lat: 19.076,
+    lng: 72.8777,
     x: 0,
     y: 0,
-    vx: 0,
-    vy: 0,
-    radius: 10,
-    volumeUsd: 1000,
-    riskScore: inFraudRing ? 0.9 : 0.1,
-    txCount: 5,
-    inFraudRing,
-    degree: 2,
-    kycTier: 2,
   });
 
   const nodes: GraphNodeData[] = [
@@ -38,11 +38,11 @@ test('Ollivier-Ricci curvature distinguishes dense clusters (+) from mule bridge
   ];
 
   const edges: GraphEdgeData[] = [
-    { id: 'eAB', source: 'A', target: 'B', amountUsd: 500, riskScore: 0.05, inFraudRing: false, count: 1, timestamp: 1 },
-    { id: 'eBC', source: 'B', target: 'C', amountUsd: 500, riskScore: 0.05, inFraudRing: false, count: 1, timestamp: 2 },
-    { id: 'eAC', source: 'A', target: 'C', amountUsd: 500, riskScore: 0.05, inFraudRing: false, count: 1, timestamp: 3 },
-    { id: 'eBridge', source: 'C', target: 'M1', amountUsd: 42000, riskScore: 0.92, inFraudRing: true, count: 1, timestamp: 4 },
-    { id: 'eMule', source: 'M1', target: 'M2', amountUsd: 42000, riskScore: 0.95, inFraudRing: true, count: 1, timestamp: 5 },
+    { id: 'eAB', source: 'A', target: 'B', amountUsd: 500, txCount: 1, riskScore: 0.05, inFraudRing: false, edgeType: 'PAYMENT', timestamp: 1 },
+    { id: 'eBC', source: 'B', target: 'C', amountUsd: 500, txCount: 1, riskScore: 0.05, inFraudRing: false, edgeType: 'PAYMENT', timestamp: 2 },
+    { id: 'eAC', source: 'A', target: 'C', amountUsd: 500, txCount: 1, riskScore: 0.05, inFraudRing: false, edgeType: 'PAYMENT', timestamp: 3 },
+    { id: 'eBridge', source: 'C', target: 'M1', amountUsd: 42000, txCount: 1, riskScore: 0.92, inFraudRing: true, edgeType: 'PAYMENT', timestamp: 4 },
+    { id: 'eMule', source: 'M1', target: 'M2', amountUsd: 42000, txCount: 1, riskScore: 0.95, inFraudRing: true, edgeType: 'PAYMENT', timestamp: 5 },
   ];
 
   const summary = computeOllivierRicciGraph(nodes, edges);

@@ -253,7 +253,9 @@ export function parsePolicyLocally(naturalLanguage: string): {
   const lower = text.toLowerCase();
   const conditions: RuleCondition[] = [];
 
-  const amtMatch = lower.match(/\$\s*([\d,]+(?:\.\d+)?)/) || lower.match(/(?:above|over|exceeds|>=?)\s*([\d,]+)\s*(?:usd|dollars)?/);
+  const amtMatch =
+    lower.match(/[₹$]\s*([\d,]+(?:\.\d+)?)/) ||
+    lower.match(/(?:above|over|exceeds|>=?)\s*([\d,]+)\s*(?:inr|rupees?|rs\.?|usd|dollars?)?/);
   if (amtMatch) {
     const val = Number(amtMatch[1].replace(/,/g, ''));
     if (Number.isFinite(val) && val > 0) {

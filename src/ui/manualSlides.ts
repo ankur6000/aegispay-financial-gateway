@@ -495,7 +495,7 @@ export const MANUAL_SLIDES: ManualSlide[] = [
     kicker: 'Slide 19 · Sequential Deep Learning',
     title: 'Transaction DNA Transformer & Attention Heatmap',
     subtitle:
-      'Detect behavioral fraud sequences like $1.00 card-testing pings followed by high-value luxury or crypto bursts.',
+      'Detect behavioral fraud sequences like ₹1.00 card-testing pings followed by high-value luxury or crypto bursts.',
     bullets: [
       '8-Event Cardholder Window: Tracks timestamps, amounts, Merchant Category Codes (MCC), and device lineage across the last 8 payments.',
       'Sequence Feature Extraction: Computes inter-arrival time entropy, amount acceleration ratios, and probe-to-burst signatures.',
@@ -542,7 +542,7 @@ export const MANUAL_SLIDES: ManualSlide[] = [
     bullets: [
       '4-Arm LinUCB Contextual Bandit: Dynamically chooses between Approve, 3DS Challenge, Escrow Hold, or Hard Block.',
       'Business Risk Appetite Slider (0–100): Slide left for strict security (minimum fraud) or right for aggressive growth (maximum approvals).',
-      'Live Pareto Frontier Chart: Instantly visualizes the tradeoff between Net Retained Revenue ($) and Fraud Loss Prevented ($).',
+      'Live Pareto Frontier Chart: Instantly visualizes the tradeoff between Net Retained Revenue (₹) and Fraud Loss Prevented (₹).',
       'Real-Time Threshold Sync: Adjusting the slider updates operating decision boundaries immediately across the workbench.',
     ],
     howToUse: 'Open "Risk & Model Monitor", drag the Business Risk Appetite slider, and observe the Pareto revenue/fraud curve recalculate live.',
@@ -590,9 +590,9 @@ export const MANUAL_SLIDES: ManualSlide[] = [
     subtitle:
       'Turn plain-English fraud rules into executable policy ASTs and measure their exact financial impact before deploying.',
     bullets: [
-      'Plain-English Policy Compiler: Write rules such as "Escrow hold transactions >= $2,000 on high-risk crypto MCC".',
+      'Plain-English Policy Compiler: Write rules such as "Escrow hold transactions >= ₹2,000 on high-risk crypto MCC".',
       'Deterministic 5,000-Event Replay: Tests your compiled policy against 5,000 realistic historical transactions in milliseconds.',
-      'Impact Scorecard: Reports exact Caught Fraud ($), False Positive Rate (%), Affected Customers, and Net Dollar Savings.',
+      'Impact Scorecard: Reports exact Caught Fraud (₹), False Positive Rate (%), Affected Customers, and Net Rupee Savings.',
       'One-Click Activation: Promote validated rules directly into the live AegisPay arbitration engine.',
     ],
     howToUse: 'Open "Rule Builder", select a preset or type your own rule, click "Compile & Backtest (5,000 Tx)", then activate if satisfied.',

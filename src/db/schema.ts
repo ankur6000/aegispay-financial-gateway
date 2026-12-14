@@ -29,7 +29,7 @@ export const accounts = pgTable(
     accountCode: text('account_code').notNull(),
     accountName: text('account_name').notNull(),
     accountType: text('account_type').notNull(), // ASSET | LIABILITY | REVENUE | ESCROW | CLEARING
-    currency: text('currency').notNull().default('USD'),
+    currency: text('currency').notNull().default('INR'),
     balanceCents: bigint('balance_cents', { mode: 'number' }).notNull().default(0),
     version: integer('version').notNull().default(1),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -49,7 +49,7 @@ export const journalEntries = pgTable(
     merchantId: text('merchant_id').notNull(),
     cardholderId: text('cardholder_id').notNull(),
     amountCents: bigint('amount_cents', { mode: 'number' }).notNull(),
-    currency: text('currency').notNull().default('USD'),
+    currency: text('currency').notNull().default('INR'),
     status: text('status').notNull().default('SETTLED'), // SETTLED | ESCROW_HOLD | CHALLENGE_3DS | BLOCKED
     riskScore: numeric('risk_score', { precision: 5, scale: 4 }).notNull().default('0.0000'),
     shardId: integer('shard_id').notNull().default(0),

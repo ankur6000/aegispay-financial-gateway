@@ -34,7 +34,7 @@ export async function ensureDefaultLedgerAccounts(ownerUid: string) {
       accountCode: 'ASSET_CARDHOLDER_CLEARING',
       accountName: 'Cardholder Settlement Clearing',
       accountType: 'ASSET',
-      balanceCents: 25_000_000, // $250,000.00
+      balanceCents: 25_000_000, // ₹250,000.00
     },
     {
       ownerUid,
@@ -101,7 +101,7 @@ export async function postDoubleEntryTransaction(input: DoubleEntryInput) {
         merchantId: input.merchantId,
         cardholderId: input.cardholderId,
         amountCents: input.amountCents,
-        currency: input.currency ?? 'USD',
+        currency: input.currency ?? 'INR',
       }),
     )
     .digest('hex');
@@ -191,7 +191,7 @@ export async function postDoubleEntryTransaction(input: DoubleEntryInput) {
             merchantId: input.merchantId,
             cardholderId: input.cardholderId,
             amountCents: input.amountCents,
-            currency: input.currency ?? 'USD',
+            currency: input.currency ?? 'INR',
             status: input.status,
             riskScore: input.riskScore.toFixed(4),
             shardId: input.shardId,

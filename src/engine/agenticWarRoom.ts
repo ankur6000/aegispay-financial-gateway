@@ -33,14 +33,14 @@ const POLICY_CORPUS: PolicyDoc[] = [
     code: 'PCI-DSS-11.6',
     network: 'PCI Security Standards v4.0',
     title: 'Automated Card-Testing & Credential Stuffing Mitigation',
-    rule: 'Enforce Redis token-bucket throttling and block sub-$2 authorization bursts exceeding 12 req/min per subnet.',
+    rule: 'Enforce Redis token-bucket throttling and block sub-₹2 authorization bursts exceeding 12 req/min per subnet.',
     keywords: ['testing', 'burst', 'micro', 'credential', 'subnet', 'throttle'],
   },
   {
     code: 'AP-SLA-02',
     network: 'AegisPay Settlement Policy',
     title: 'Zero-Loss Bounded Autonomy Arbitration Gate',
-    rule: 'Escalate to HITL analyst if amount >= $15,000 or model disagreement exceeds 0.35; auto-settle only below 0.42 risk.',
+    rule: 'Escalate to HITL analyst if amount >= ₹15,000 or model disagreement exceeds 0.35; auto-settle only below 0.42 risk.',
     keywords: ['escrow', 'settle', 'high-value', 'hitl', 'escalate', 'sla'],
   },
 ];
@@ -97,7 +97,7 @@ export function arbitrateBoundedAutonomy(params: {
     return {
       action: 'ESCALATE_TO_HUMAN_ANALYST',
       rationale:
-        'Invariant Gate 2 triggered: High-value threshold (>= $15,000) or model divergence (>= 0.35) requires HITL analyst review.',
+        'Invariant Gate 2 triggered: High-value threshold (>= ₹15,000) or model divergence (>= 0.35) requires HITL analyst review.',
     };
   }
 
@@ -225,7 +225,7 @@ export function runAgenticDisputePipeline(
 
   const narrativeSummary =
     aiNarrativeOverride ??
-    `AegisPay Dispute Desk evaluated transaction ${tx.snowflakeId} ($${(tx.amountCents / 100).toFixed(2)} at ${tx.merchantId}). ` +
+    `AegisPay Dispute Desk evaluated transaction ${tx.snowflakeId} (₹${(tx.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} at ${tx.merchantId}). ` +
       `Graph Forensics (${graphContext.sccCount} SCC rings, PageRank ${graphContext.pageRankRisk.toFixed(2)}) and ML Ensemble (${(tx.risk.ensembleRiskScore * 100).toFixed(1)}%) ` +
       `triggered ${policy.code}. Deterministic Arbitrator issued signed decision ${arbitration.action}.`;
 

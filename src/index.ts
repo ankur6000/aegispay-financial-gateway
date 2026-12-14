@@ -25,12 +25,15 @@ import type {
   MlOpsGovernanceState,
   TransactionDnaAnalysis,
 } from './engine/deepMlEngine.ts';
+import { sharedMlDsaEngine } from './engine/frontierMath.ts';
 import { scoreTransactionRisk } from './engine/mlScorer.ts';
+import { safeFetchJson } from './lib/safeFetch.ts';
 import { acousticAlerts } from './ui/acousticAlerts.ts';
 import { TransactionTopologyGraph, type GraphSelectionEvent } from './ui/graphCanvas.ts';
 import { AiLabView } from './ui/views/aiLabView.ts';
 import { BiometricsLabView } from './ui/views/biometricsLabView.ts';
 import { DeepMlOpsView } from './ui/views/deepMlOpsView.ts';
+import { FrontierLabView } from './ui/views/frontierLabView.ts';
 import { LedgerView, type LedgerSnapshotPayload } from './ui/views/ledgerView.ts';
 import { RuleStudioView } from './ui/views/ruleStudioView.ts';
 import { TelemetryView } from './ui/views/telemetryView.ts';
@@ -59,6 +62,7 @@ type ActiveTab =
   | 'warroom'
   | 'spatialxr'
   | 'threatdefense'
+  | 'frontierlab'
   | 'ailab';
 
 interface DeepMlSnapshotPayload {
@@ -109,12 +113,12 @@ function escapeHtml(text: string): string {
 }
 
 const SCENARIO_META: Array<{ id: ChaosScenario; label: string; desc: string }> = [
-  { id: 'NORMAL_TRAFFIC', label: 'Normal Global Traffic', desc: 'Baseline 512 TPS multi-region card authorizations' },
-  { id: 'DUPLICATE_RETRY_STORM', label: 'Duplicate Retry Storm', desc: 'Tests idempotency-key deduplication under retries' },
-  { id: 'COLLUSION_FRAUD_RING', label: 'Collusion Fraud Ring', desc: 'Triggers circular wash-trading detection & alerts' },
-  { id: 'CARD_TESTING_BURST', label: 'Card-Testing Burst', desc: 'Tests rate-limit throttling & impossible travel checks' },
-  { id: 'ADVERSARIAL_SMURFING', label: 'Threshold-Splitting Smurfing', desc: 'Rapid $790–$950 split structuring caught by sequence model' },
-  { id: 'POSTGRES_REPLICA_FAILOVER', label: 'Shard Replica Failover', desc: 'Marks shard-pg-03 offline & rebalances hash ring' },
+  { id: 'NORMAL_TRAFFIC', label: 'Normal Global Traffic', desc: 'Steady 512 payments/sec across everyday shops' },
+  { id: 'DUPLICATE_RETRY_STORM', label: 'Repeat Payment Flood', desc: 'Checks that double-clicks never charge twice' },
+  { id: 'COLLUSION_FRAUD_RING', label: 'Group Fraud Ring', desc: 'Catches linked accounts passing money in a circle' },
+  { id: 'CARD_TESTING_BURST', label: 'Fast Card Guessing', desc: 'Stops stolen card testing and impossible travel speed' },
+  { id: 'ADVERSARIAL_SMURFING', label: 'Small Split Payments', desc: 'Catches scammers splitting ₹790–₹950 payments to hide' },
+  { id: 'POSTGRES_REPLICA_FAILOVER', label: 'Server Backup Switch', desc: 'Turns off Server 3 to test instant backup routing' },
 ];
 
 class AegisCommandCenter {
@@ -153,6 +157,7 @@ class AegisCommandCenter {
   private ledgerView!: LedgerView;
   private warRoomView!: WarRoomView;
   private threatDefenseView!: ThreatDefenseView;
+  private frontierLabView!: FrontierLabView;
   private aiLabView!: AiLabView;
   private homePresentation: HomePresentationController | null = null;
 
@@ -183,6 +188,7 @@ class AegisCommandCenter {
   private stageWarRoomEl!: HTMLElement;
   private stageSpatialXrEl!: HTMLElement;
   private stageThreatDefenseEl!: HTMLElement;
+  private stageFrontierLabEl!: HTMLElement;
   private stageAiLabEl!: HTMLElement;
 
   private inspectorDrawerEl!: HTMLElement;
@@ -252,13 +258,13 @@ class AegisCommandCenter {
                 <div class="rounded-2xl bg-[#0A101B] border border-cyan-500/20 p-6 sm:p-8 space-y-5 relative overflow-hidden">
                   <div class="space-y-2.5 max-w-3xl">
                     <div class="font-mono-num text-[11px] text-cyan-300 tracking-wide">
-                      Financial Operations &amp; Risk Control Center · 30-Page Interactive Deck Included
+                      Easy Payment &amp; Fraud Protection Center · 30-Slide Guide Included
                     </div>
                     <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight text-balance">
-                      AegisPay Payment Gateway &amp; Fraud Detection Suite
+                      AegisPay Safe Payment &amp; Scam Protection System
                     </h1>
                     <p class="text-sm text-slate-300 leading-relaxed">
-                      Real-time payment routing, double-entry accounting ledger, interactive 2D/3D network topology, split-brain Raft quorum defense, ISO 8583 binary wire inspection, ZK-KYC proofs, and live AI risk engines—built for Desktop, Tablet, iPad, iPhone, and Mobile browsers.
+                      Watch live Rupee (₹) payments, check balanced money records, explore interactive 2D &amp; 3D network maps, test hacker defense with instant Bank refunds, and verify privacy-safe checks—on Desktop, Tablet, iPad, or Phone.
                     </p>
                   </div>
 
@@ -270,10 +276,10 @@ class AegisCommandCenter {
                       ▶ Watch Demo Video
                     </button>
                     <button type="button" id="btn-hero-open-manual" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer">
-                      Explore 30-Slide Manual ↓
+                      Open 30-Slide Guide ↓
                     </button>
                     <div class="font-mono-num text-xs text-slate-300 sm:ml-auto">
-                      Demo Access: User ID <strong class="text-cyan-300">001</strong> · Password <strong class="text-cyan-300">001</strong>
+                      Demo Login: User ID <strong class="text-cyan-300">001</strong> · Password <strong class="text-cyan-300">001</strong>
                     </div>
                   </div>
                 </div>
@@ -281,24 +287,24 @@ class AegisCommandCenter {
                 <!-- 4 Core Pillar Summary Row -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
-                    <div class="font-mono-num text-[11px] text-cyan-300 font-semibold">01. Payment Network</div>
-                    <div class="text-sm font-semibold text-slate-100">2D Graph &amp; 3D Shards</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Inspect live cardholders, merchants, fraud rings, and 6 Raft shards in 2D and 3D.</p>
+                    <div class="font-mono-num text-[11px] text-cyan-300 font-semibold">01. Payment Map</div>
+                    <div class="text-sm font-semibold text-slate-100">2D Map &amp; 3D Bank View</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">See customers, shops, scam rings, and all 6 payment servers in 2D and 3D.</p>
                   </div>
                   <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
-                    <div class="font-mono-num text-[11px] text-emerald-300 font-semibold">02. Accounting Ledger</div>
-                    <div class="text-sm font-semibold text-slate-100">ACID, ISO 8583 &amp; ZK-KYC</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Verify balanced debits/credits, raw hex wire frames, SHA-256 hashes, and zero-PII proofs.</p>
+                    <div class="font-mono-num text-[11px] text-emerald-300 font-semibold">02. Money Records</div>
+                    <div class="text-sm font-semibold text-slate-100">Balanced Books &amp; Safe Checks</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Check matching money-in/money-out totals, payment codes, and private ID checks.</p>
                   </div>
                   <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
-                    <div class="font-mono-num text-[11px] text-violet-300 font-semibold">03. Risk &amp; Model Monitor</div>
-                    <div class="text-sm font-semibold text-slate-100">Sequence, GraphSAGE &amp; RL</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Explore 8-event DNA attention, cluster embeddings, risk appetite slider, and PSI drift.</p>
+                    <div class="font-mono-num text-[11px] text-violet-300 font-semibold">03. Smart Risk Check</div>
+                    <div class="text-sm font-semibold text-slate-100">Spending Patterns &amp; Accuracy</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">See unusual spending habits, risk balance sliders, and model health in plain view.</p>
                   </div>
                   <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
-                    <div class="font-mono-num text-[11px] text-amber-300 font-semibold">04. Policy &amp; SRE Ops</div>
-                    <div class="text-sm font-semibold text-slate-100">Rules, Bots &amp; Postmortems</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Backtest rules across 5,000 events, detect bots, inspect receipts, and export SRE reports.</p>
+                    <div class="font-mono-num text-[11px] text-amber-300 font-semibold">04. Safety Rules &amp; Defense</div>
+                    <div class="text-sm font-semibold text-slate-100">3D Hacker Wall &amp; Bank Refunds</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Test rules on 5,000 payments, catch bots, review disputes, and watch 3D Bank refunds.</p>
                   </div>
                 </div>
 
@@ -415,69 +421,72 @@ class AegisCommandCenter {
                =============================================================== -->
           <div id="workspace-shell" class="hidden h-full w-full flex flex-col bg-[#05070B] overflow-hidden">
             <!-- TOP KPI TICKER BAR -->
-            <header class="h-14 shrink-0 border-b border-cyan-500/20 bg-[#080C14] px-2.5 sm:px-3 flex items-center justify-between gap-2 z-30">
-              <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+            <header class="h-14 shrink-0 border-b border-cyan-500/20 bg-[#080C14] px-2 sm:px-3 flex items-center justify-between gap-1.5 z-30">
+              <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                 <button type="button" id="btn-mobile-menu" aria-label="Open navigation menu" class="hidden items-center justify-center px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-mono-num font-bold shrink-0">
                   ☰
                 </button>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex items-center gap-1.5 shrink-0">
                   <div class="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-cyan-300 font-mono-num font-bold text-xs">AP</div>
                   <div id="brand-title-wrap">
                     <div class="text-xs font-bold tracking-wider text-slate-100 leading-none">AEGIS<span class="text-cyan-400">PAY</span></div>
-                    <div id="brand-subtitle" class="text-[9.5px] font-mono-num text-slate-400 tracking-wide">PAYMENTS • LEDGER • RISK</div>
+                    <div id="brand-subtitle" class="text-[9px] font-mono-num text-slate-400 tracking-wide">PAYMENTS • BANK • SAFETY</div>
                   </div>
                 </div>
 
-                <div id="desktop-kpi-bar" class="hidden xl:flex items-center gap-1.5 ml-2 pl-2 border-l border-slate-800 font-mono-num text-[11px] whitespace-nowrap min-w-0">
-                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                    <span class="text-slate-400 text-[10px]">LIVE TPS</span>
+                <div id="desktop-kpi-bar" class="hidden xl:flex items-center gap-1 ml-1.5 pl-1.5 border-l border-slate-800 font-mono-num text-[10.5px] whitespace-nowrap min-w-0 overflow-x-auto no-scrollbar">
+                  <div class="px-1.5 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap shrink-0" title="Payments checked per second">
+                    <span class="text-slate-400 text-[9.5px]">PAY/SEC</span>
                     <span id="kpi-tps" class="ml-1 text-cyan-300 font-semibold">—</span>
                   </div>
-                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                    <span class="text-slate-400 text-[10px]">p99 LAT</span>
+                  <div class="px-1.5 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap shrink-0" title="99% check speed">
+                    <span class="text-slate-400 text-[9.5px]">SPEED</span>
                     <span id="kpi-p99" class="ml-1 text-emerald-300 font-semibold">—</span>
                   </div>
-                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                    <span class="text-slate-400 text-[10px]">CACHE HIT</span>
+                  <div class="px-1.5 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap shrink-0">
+                    <span class="text-slate-400 text-[9.5px]">FAST HIT</span>
                     <span id="kpi-cache" class="ml-1 text-violet-300 font-semibold">—</span>
                   </div>
-                  <div class="px-2 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap">
-                    <span class="text-slate-400 text-[10px]">PREVENTED</span>
+                  <div class="px-1.5 py-1 rounded-md bg-slate-900/90 border border-slate-800 whitespace-nowrap shrink-0">
+                    <span class="text-slate-400 text-[9.5px]">SAVED</span>
                     <span id="kpi-prevented" class="ml-1 text-amber-300 font-semibold">—</span>
                   </div>
-                  <button type="button" id="kpi-sys-hw" title="Open System CPU &amp; GPU Telemetry Monitor" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/35 whitespace-nowrap transition-colors">
-                    <span class="text-slate-400 text-[10px]">CPU/GPU</span>
+                  <button type="button" id="kpi-sys-hw" title="Open System CPU &amp; GPU Health" class="px-1.5 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/35 whitespace-nowrap shrink-0 transition-colors">
+                    <span class="text-slate-400 text-[9.5px]">CPU/GPU</span>
                     <span id="kpi-hw-val" class="ml-1 text-cyan-300 font-semibold">—</span>
                   </button>
-                  <div class="hidden 2xl:block px-2 py-1 rounded-md bg-slate-900/90 border border-cyan-500/30 whitespace-nowrap" title="SHA-256 Ledger Audit Hash">
-                    <span class="text-slate-400 text-[10px]">HASH</span>
+                  <div class="hidden 2xl:block px-1.5 py-1 rounded-md bg-slate-900/90 border border-cyan-500/30 whitespace-nowrap shrink-0" title="Tamper-Proof Security Stamp">
+                    <span class="text-slate-400 text-[9.5px]">STAMP</span>
                     <span id="kpi-merkle" class="ml-1 text-emerald-300 font-semibold">—</span>
                   </div>
                 </div>
               </div>
 
-              <div class="flex items-center gap-1.5 shrink-0">
-                <select id="device-mode-select" aria-label="Switch Device View" title="Switch layout between Desktop, Tablet, iPad, iPhone, and Mobile" class="bg-slate-900 border border-slate-700 hover:border-cyan-400/50 rounded-lg px-1.5 sm:px-2 py-1.5 text-[11px] font-mono-num text-cyan-200 focus:outline-none">
+              <div class="flex items-center gap-1 shrink-0">
+                <select id="device-mode-select" aria-label="Switch Device View" title="Switch layout between Desktop, Tablet, iPad, iPhone, and Mobile" class="bg-slate-900 border border-slate-700 hover:border-cyan-400/50 rounded-lg px-1.5 py-1 text-[10.5px] font-mono-num text-cyan-200 focus:outline-none">
                   <option value="desktop">Desktop</option>
                   <option value="tablet">Tablet</option>
                   <option value="ipad">iPad</option>
                   <option value="iphone">iPhone</option>
                   <option value="mobile">Mobile</option>
                 </select>
-                <button type="button" id="btn-cmd-k" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono-num text-slate-300 flex items-center gap-1 whitespace-nowrap">
+                <button type="button" id="btn-cmd-k" class="px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] font-mono-num text-slate-300 flex items-center gap-1 whitespace-nowrap">
                   <span>Search</span>
-                  <kbd id="btn-cmd-k-kbd" class="px-1 py-0.5 rounded bg-slate-800 text-[10px] text-cyan-300">⌘K</kbd>
+                  <kbd id="btn-cmd-k-kbd" class="px-1 py-0.5 rounded bg-slate-800 text-[9.5px] text-cyan-300">⌘K</kbd>
                 </button>
-                <button type="button" id="btn-toggle-chaos" class="px-2 py-1.5 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/40 text-[11px] font-semibold text-violet-200 whitespace-nowrap">
-                  Stress Tests
+                <button type="button" id="btn-top-frontier-lab" data-testid="btn-top-frontier-lab" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-violet-500/20 border border-violet-400/50 text-[10.5px] font-semibold text-violet-200 whitespace-nowrap transition-colors">
+                  Security Math Lab
                 </button>
-                <button type="button" id="btn-mute-audio" aria-label="Toggle alert sound" class="hidden sm:inline-flex px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono-num text-slate-300 whitespace-nowrap">
-                  Audio: Muted
+                <button type="button" id="btn-toggle-chaos" class="px-2 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/40 text-[10.5px] font-semibold text-violet-200 whitespace-nowrap">
+                  Test Attacks
                 </button>
-                <button type="button" id="btn-toggle-inspector" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300 whitespace-nowrap">
-                  Inspector
+                <button type="button" id="btn-mute-audio" aria-label="Toggle alert sound" class="hidden sm:inline-flex px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] font-mono-num text-slate-300 whitespace-nowrap">
+                  Audio: Live
                 </button>
-                <button type="button" id="btn-google-auth" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-[11px] font-semibold text-cyan-200 whitespace-nowrap">
+                <button type="button" id="btn-toggle-inspector" class="px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] font-medium text-slate-300 whitespace-nowrap">
+                  Details
+                </button>
+                <button type="button" id="btn-google-auth" class="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-[10.5px] font-semibold text-cyan-200 whitespace-nowrap">
                   Sign Out
                 </button>
               </div>
@@ -506,33 +515,34 @@ class AegisCommandCenter {
                     <span class="font-mono-num text-[10px] text-slate-400">NAVIGATION</span>
                     <button type="button" id="btn-close-mobile-menu" class="text-xs text-slate-400 hover:text-white px-1">✕</button>
                   </div>
-                  ${this.navButton('topology', 'Payment Network', '2D Graph & 3D Shards')}
-                  ${this.navButton('deepml', 'Risk & Model Monitor', 'Clusters, Policy & Drift')}
-                  ${this.navButton('biometrics', 'Bot & Session Check', 'Human vs. Script Test')}
-                  ${this.navButton('rulestudio', 'Rule Builder', 'Policy Rules & 5k Test')}
-                  ${this.navButton('telemetry', 'System Telemetry', 'Latency, Shards & HW')}
-                  ${this.navButton('ledger', 'Accounting Ledger', 'Double-Entry & Retries')}
-                  ${this.navButton('warroom', 'Dispute Desk', 'Receipts & Case Review')}
-                  ${this.navButton('spatialxr', '3D Shard Map', 'Interactive 3D Vault View')}
-                  ${this.navButton('threatdefense', 'Hacker Defense', 'Live Threat & Wall Simulation')}
-                  ${this.navButton('ailab', 'Research & Tools', 'Search, Maps & Docs')}
+                  ${this.navButton('topology', 'Payment Map', '2D Links & 3D Bank')}
+                  ${this.navButton('deepml', 'Smart Risk Check', 'Habits, Balance & Health')}
+                  ${this.navButton('biometrics', 'Human vs. Bot Check', 'Mouse & Typing Test')}
+                  ${this.navButton('rulestudio', 'Safety Rules', 'Write Rules & 5k Test')}
+                  ${this.navButton('telemetry', 'System Health', 'Speed, Load & Servers')}
+                  ${this.navButton('ledger', 'Money Records', 'Accounts, Checks & History')}
+                  ${this.navButton('warroom', 'Dispute Cases', 'Receipts & Case Review')}
+                  ${this.navButton('spatialxr', '3D Bank & Servers', 'Interactive 3D System View')}
+                  ${this.navButton('threatdefense', 'Live Hacker Defense', '3D Attack & Bank Refund')}
+                  ${this.navButton('frontierlab', 'Security Math Lab', '5 Live Security Tools')}
+                  ${this.navButton('ailab', 'Help & Lookup', 'Search, Location & Docs')}
                 </div>
 
                 <div class="aegis-panel rounded-lg p-2.5 text-[11px] font-mono-num space-y-1 mt-2">
                   <div class="flex items-center justify-between">
-                    <span class="text-slate-400">ANALYST</span>
+                    <span class="text-slate-400">USER</span>
                     <span id="rail-operator" class="text-cyan-200 truncate max-w-[105px]">Rohan (001)</span>
                   </div>
                   <div class="flex items-center justify-between">
-                    <span class="text-slate-400">SCENARIO</span>
+                    <span class="text-slate-400">MODE</span>
                     <span id="rail-scenario" class="text-cyan-300 truncate max-w-[100px]">NORMAL</span>
                   </div>
                   <div class="flex items-center justify-between">
-                    <span class="text-slate-400">LEDGER</span>
+                    <span class="text-slate-400">BOOKS</span>
                     <span id="rail-ledger" class="text-emerald-400">BALANCED</span>
                   </div>
                   <div class="flex items-center justify-between">
-                    <span class="text-slate-400">FRAUD RINGS</span>
+                    <span class="text-slate-400">SCAM RINGS</span>
                     <span id="rail-scc" class="text-rose-400">1</span>
                   </div>
                   <button type="button" id="rail-blocked-jump" class="w-full pt-1 mt-1 border-t border-slate-800/80 flex items-center justify-between hover:text-white transition-colors cursor-pointer">
@@ -540,7 +550,7 @@ class AegisCommandCenter {
                     <span id="rail-blocked-cards" class="text-rose-300 font-bold">0</span>
                   </button>
                   <button type="button" id="rail-flagged-jump" class="w-full flex items-center justify-between hover:text-white transition-colors cursor-pointer">
-                    <span class="text-slate-400">FLAGGED TX</span>
+                    <span class="text-slate-400">FLAGGED PAYMENTS</span>
                     <span id="rail-flagged-tx" class="text-amber-300 font-bold">0</span>
                   </button>
                 </div>
@@ -604,44 +614,45 @@ class AegisCommandCenter {
                   <!-- Unified Top Overlay Bar -->
                   <div class="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-20">
                     <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
-                      <div id="canvas-mode-switcher" role="tablist" aria-label="Visualization Mode" class="rounded-xl p-1 flex items-center gap-1" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
+                      <div id="canvas-mode-switcher" role="tablist" aria-label="View Mode" class="rounded-xl p-1 flex items-center gap-1" style="background: rgba(13, 18, 28, 0.88); border: 1px solid rgba(0, 240, 255, 0.35);">
                         <button type="button" id="btn-mode-2d" role="tab" aria-selected="true" class="px-2.5 py-1 rounded-lg bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 text-[11px] font-semibold whitespace-nowrap transition-colors">
-                          2D Payment Graph
+                          2D Payment Map
                         </button>
                         <button type="button" id="btn-mode-3d" role="tab" aria-selected="false" class="px-2.5 py-1 rounded-lg bg-transparent border border-transparent hover:bg-slate-800/80 text-slate-300 text-[11px] font-semibold whitespace-nowrap transition-colors">
-                          3D Shard Vault
+                          3D Bank &amp; Servers
                         </button>
                       </div>
 
                       <div id="toolbar-2d-controls" class="rounded-xl px-2 py-1 flex items-center gap-1.5" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
-                        <button type="button" id="btn-graph-all" class="px-2 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-medium whitespace-nowrap">All Entities</button>
-                        <button type="button" id="btn-graph-rings" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Fraud Rings</button>
+                        <button type="button" id="btn-graph-all" class="px-2 py-1 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-medium whitespace-nowrap">Show All</button>
+                        <button type="button" id="btn-graph-rings" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-rose-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Scam Rings</button>
+                        <button type="button" id="btn-graph-ricci" data-testid="btn-graph-ricci" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-violet-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Pinch Bottlenecks</button>
                         <button type="button" id="btn-graph-reset" class="px-2 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap">Reset</button>
-                        <span id="graph-summary-pill" class="font-mono-num text-[10.5px] text-slate-400 ml-1 whitespace-nowrap">110N • 1 Ring</span>
+                        <span id="graph-summary-pill" class="font-mono-num text-[10.5px] text-slate-400 ml-1 whitespace-nowrap">110 People • 1 Ring</span>
                       </div>
                     </div>
 
                     <div class="pointer-events-auto flex items-center gap-2">
                       <div id="legend-2d-bar" class="hidden md:flex rounded-xl px-2.5 py-1.5 items-center gap-2.5 text-[10.5px] font-mono-num whitespace-nowrap" style="background: rgba(13, 18, 28, 0.86); border: 1px solid rgba(255, 255, 255, 0.12);">
-                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00F0FF] inline-block"></span>Cardholder</span>
-                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#10B981] inline-block"></span>Merchant</span>
-                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#8B5CF6] inline-block"></span>Device</span>
-                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B] inline-block"></span>IP Subnet</span>
-                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>Fraud Ring</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#00F0FF] inline-block"></span>Customer</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#10B981] inline-block"></span>Shop</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#8B5CF6] inline-block"></span>Phone/PC</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#F59E0B] inline-block"></span>Network</span>
+                        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#EF4444] inline-block"></span>Scam Ring</span>
                       </div>
 
                       <div id="toolbar-3d-controls" class="hidden flex flex-wrap items-center gap-1.5">
                         <button type="button" id="btn-3d-partition" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-rose-950/80 border border-rose-400/50 text-rose-200 text-[10.5px] font-semibold whitespace-nowrap">
-                          Simulate Network Partition
+                          Test Server Split
                         </button>
                         <button type="button" id="btn-xr-ring" class="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-rose-200 text-[10.5px] font-semibold whitespace-nowrap">
-                          Simulate Fraud Ring
+                          Test Scam Ring
                         </button>
                         <button type="button" id="btn-3d-reset-cam" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-slate-700 text-slate-300 text-[10.5px] font-medium whitespace-nowrap">
-                          Reset Camera
+                          Reset View
                         </button>
                         <button type="button" id="btn-xr-sim" class="px-2 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/45 text-cyan-300 text-[10.5px] font-medium whitespace-nowrap">
-                          WebXR View
+                          Headset 3D Mode
                         </button>
                       </div>
                     </div>
@@ -668,12 +679,13 @@ class AegisCommandCenter {
                   </div>
                 </div>
                 <div id="stage-threatdefense" class="stage-view-panel h-full w-full hidden"></div>
+                <div id="stage-frontierlab" class="stage-view-panel h-full w-full hidden"></div>
                 <div id="stage-ailab" class="stage-view-panel h-full w-full hidden"></div>
 
                 <!-- STRESS TEST DRAWER -->
                 <aside id="chaos-drawer" class="hidden absolute top-3 right-3 w-80 aegis-panel-violet rounded-xl p-3.5 z-40 shadow-2xl space-y-2.5 max-h-[85%] overflow-y-auto">
                   <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-                    <h3 class="text-xs font-semibold tracking-wide text-violet-300">STRESS &amp; CHAOS LAB</h3>
+                    <h3 class="text-xs font-semibold tracking-wide text-violet-300">TRY ATTACK &amp; STRESS TESTS</h3>
                     <button type="button" id="btn-close-chaos" class="text-xs text-slate-400 hover:text-slate-200">Close</button>
                   </div>
                   <div class="space-y-1.5" id="chaos-scenario-list">
@@ -689,83 +701,83 @@ class AegisCommandCenter {
 
                   <div class="border-t border-slate-800 pt-2.5 space-y-2">
                     <div class="font-mono-num text-[10px] text-cyan-300 tracking-wider uppercase">
-                      Split-Brain Consensus &amp; SRE Operations
+                      Backup Server Test &amp; Report
                     </div>
                     <button type="button" id="btn-toggle-partition" class="w-full text-left p-2.5 rounded-lg bg-rose-950/40 hover:bg-rose-950/70 border border-rose-500/45 transition-colors">
                       <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-semibold text-rose-200">Simulate Network Partition</span>
+                        <span class="text-xs font-semibold text-rose-200">Disconnect 2 Servers (Test)</span>
                         <span id="partition-toggle-badge" class="px-1.5 py-0.5 rounded font-mono-num text-[9.5px] bg-slate-900 border border-slate-700 text-slate-300">OFF</span>
                       </div>
-                      <div class="text-[10.5px] text-slate-400 mt-0.5">Severs S4 &amp; S5 with red firewall barriers; halts minority writes while 4/6 Raft quorum stays live.</div>
+                      <div class="text-[10.5px] text-slate-400 mt-0.5">Blocks Servers 4 &amp; 5 safely while the remaining 4 servers keep running.</div>
                     </button>
                     <div id="chaos-quorum-status" class="font-mono-num text-[10.5px] rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-1.5 text-emerald-300">
-                      Raft Quorum: 6/6 Healthy Mesh · Leader shard-pg-01
+                      6 of 6 Servers Healthy · Main Server: #1
                     </div>
                     <button type="button" id="btn-export-postmortem" class="w-full py-2 px-3 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-semibold font-mono-num transition-colors">
-                      Export Incident Postmortem (.md)
+                      Download Safety Summary (.md)
                     </button>
                     <div id="postmortem-export-status" class="hidden font-mono-num text-[10.5px] rounded-lg bg-emerald-950/45 border border-emerald-500/40 px-2.5 py-1.5 text-emerald-200"></div>
                   </div>
                 </aside>
 
-                <!-- COLLAPSIBLE BOTTOM ISO 8583 BINARY WIRE INSPECTOR DRAWER -->
-                <section id="iso-wire-drawer" aria-label="ISO 8583 Binary Wire Inspector" class="hidden absolute bottom-0 left-0 right-0 z-30 border-t border-cyan-400/45 bg-[#070B13] shadow-2xl flex flex-col" style="height: min(48%, 350px);">
+                <!-- COLLAPSIBLE BOTTOM PAYMENT MESSAGE INSPECTOR -->
+                <section id="iso-wire-drawer" aria-label="Payment Message Details" class="hidden absolute bottom-0 left-0 right-0 z-30 border-t border-cyan-400/45 bg-[#070B13] shadow-2xl flex flex-col" style="height: min(48%, 350px);">
                   <div class="px-3 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0A101C]">
                     <div class="flex flex-wrap items-center gap-2">
-                      <span class="font-mono-num text-[11px] font-bold tracking-wider text-cyan-300">ISO 8583 BINARY WIRE INSPECTOR</span>
+                      <span class="font-mono-num text-[11px] font-bold tracking-wider text-cyan-300">CARD PAYMENT MESSAGE DETAILS</span>
                       <div class="flex items-center gap-1 bg-slate-950 p-0.5 rounded-md border border-slate-800">
-                        <button type="button" id="btn-iso-mti-0200" class="px-2 py-0.5 rounded font-mono-num text-[10.5px] text-slate-300 hover:text-white">MTI 0200 Req</button>
-                        <button type="button" id="btn-iso-mti-0210" class="px-2 py-0.5 rounded font-mono-num text-[10.5px] bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-semibold">MTI 0210 Resp</button>
+                        <button type="button" id="btn-iso-mti-0200" class="px-2 py-0.5 rounded font-mono-num text-[10.5px] text-slate-300 hover:text-white">Payment Request</button>
+                        <button type="button" id="btn-iso-mti-0210" class="px-2 py-0.5 rounded font-mono-num text-[10.5px] bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 font-semibold">Bank Reply</button>
                       </div>
-                      <select id="iso-tx-select" aria-label="Select ISO 8583 Transaction Frame" class="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 font-mono-num text-[10.5px] text-slate-200 max-w-[230px]"></select>
+                      <select id="iso-tx-select" aria-label="Pick a payment" class="bg-slate-950 border border-slate-700 rounded px-2 py-0.5 font-mono-num text-[10.5px] text-slate-200 max-w-[230px]"></select>
                     </div>
-                    <button type="button" id="btn-close-iso-wire" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 font-mono-num text-[10.5px] text-slate-300">Collapse ✕</button>
+                    <button type="button" id="btn-close-iso-wire" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 font-mono-num text-[10.5px] text-slate-300">Close ✕</button>
                   </div>
                   <div id="iso-wire-body" class="flex-1 min-h-0 overflow-y-auto p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 font-mono-num text-[11px]"></div>
                 </section>
               </main>
 
-              <!-- RIGHT INSPECTOR & COMMAND ASSISTANT DRAWER -->
+              <!-- RIGHT DETAILS & QUICK ACTIONS DRAWER -->
               <aside id="inspector-drawer" class="w-80 lg:w-96 shrink-0 border-l border-cyan-500/15 bg-[#070A11] flex flex-col overflow-hidden">
                 <div class="px-2.5 py-2 border-b border-slate-800 flex items-center gap-1.5">
                   <button type="button" id="btn-tab-forensics" class="flex-1 px-2 py-1.5 rounded-md bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 text-[11px] font-semibold whitespace-nowrap">
-                    Forensics &amp; What-If
+                    Details &amp; What-If
                   </button>
                   <button type="button" id="btn-tab-copilot" class="flex-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold whitespace-nowrap">
-                    Command Assistant
+                    Quick Actions
                   </button>
-                  <button type="button" id="btn-close-inspector" aria-label="Close Inspector" class="px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-400 hover:text-white text-[11px]">✕</button>
+                  <button type="button" id="btn-close-inspector" aria-label="Close Details" class="px-1.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-400 hover:text-white text-[11px]">✕</button>
                 </div>
                 <div id="inspector-content" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs"></div>
                 <div id="copilot-panel" class="hidden flex-1 flex flex-col overflow-hidden p-3 space-y-2.5 text-xs">
                   <div class="text-[11px] text-slate-400">
-                    Quick Analyst Operations: <span class="font-mono-num text-cyan-300">isolateGraphNode</span>, <span class="font-mono-num text-cyan-300">runCycleDetection</span>, <span class="font-mono-num text-cyan-300">simulateAttackScenario</span>, <span class="font-mono-num text-cyan-300">compileAndBacktestRule</span>, <span class="font-mono-num text-cyan-300">executeEscrowHold</span>.
+                    Click a shortcut below or type a simple instruction to find a person, scan for scam rings, or hold a risky payment.
                   </div>
                   <div class="flex flex-wrap gap-1.5">
-                    <button type="button" data-copilot-cmd="Isolate node CH-0001 on the graph" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-200">Isolate Rohan (CH-0001)</button>
-                    <button type="button" data-copilot-cmd="Run Tarjan SCC cycle detection and filter rings only" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-rose-200">Scan Fraud Rings</button>
-                    <button type="button" data-copilot-cmd="Simulate synthetic identity bust-out collusion ring attack" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-violet-200">Simulate Fraud Ring</button>
-                    <button type="button" data-copilot-cmd="Compile and backtest rule: Escrow hold >= ₹2,000 on high-risk crypto MCC" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200">Backtest FX Rule</button>
+                    <button type="button" data-copilot-cmd="Isolate node CH-0001 on the graph" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-200">Focus on Rohan</button>
+                    <button type="button" data-copilot-cmd="Run Tarjan SCC cycle detection and filter rings only" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-rose-200">Find Scam Rings</button>
+                    <button type="button" data-copilot-cmd="Simulate synthetic identity bust-out collusion ring attack" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-violet-200">Test Scam Ring</button>
+                    <button type="button" data-copilot-cmd="Compile and backtest rule: Escrow hold >= ₹2,000 on high-risk crypto MCC" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200">Test ₹2,000 Hold Rule</button>
                     <button type="button" data-copilot-cmd="Execute escrow hold of ₹2400 on CH-0002 at M-VORTEX-FX" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-200">Hold ₹2,400 Priya</button>
                   </div>
                   <div id="copilot-log" class="flex-1 overflow-y-auto space-y-2 bg-slate-950/85 border border-slate-800 rounded-lg p-2.5 font-mono-num text-[11px]">
-                    <div class="text-slate-400">Command Assistant ready. Type an action or click a shortcut above.</div>
+                    <div class="text-slate-400">Quick Assistant ready. Type what you want to check or click any button above.</div>
                   </div>
                   <div class="space-y-1.5 pt-1">
                     <div class="flex gap-1.5">
-                      <input id="copilot-input" type="text" placeholder="Type a graph, policy, or hold command..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400/70" />
-                      <button type="button" id="btn-copilot-voice" title="Voice command (Web Speech API)" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs">Mic</button>
+                      <input id="copilot-input" type="text" placeholder="Type a simple command..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400/70" />
+                      <button type="button" id="btn-copilot-voice" title="Speak a command" class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs">Mic</button>
                     </div>
                     <div class="flex gap-1.5">
-                      <button type="button" id="btn-copilot-gemini" class="flex-1 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Run Smart Command</button>
-                      <button type="button" id="btn-copilot-local" class="flex-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Run Instant Tool</button>
+                      <button type="button" id="btn-copilot-gemini" class="flex-1 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Ask Smart Helper</button>
+                      <button type="button" id="btn-copilot-local" class="flex-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Run Now</button>
                     </div>
                   </div>
                 </div>
               </aside>
             </div>
 
-            <!-- BOTTOM TIME-TRAVEL SCRUB BAR -->
+            <!-- BOTTOM REPLAY & TIME BAR -->
             <footer class="h-11 shrink-0 border-t border-cyan-500/20 bg-[#080C14] px-2.5 sm:px-3 flex items-center gap-2 sm:gap-3 z-30 font-mono-num text-[11px]">
               <button type="button" id="btn-tt-play" class="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-200 text-[11px] font-semibold shrink-0">
                 Pause Live
@@ -773,15 +785,15 @@ class AegisCommandCenter {
               <span id="tt-mode-badge" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold shrink-0">LIVE</span>
               <div id="tt-slider-wrap" class="flex items-center gap-2 flex-1 sm:flex-none sm:w-44 lg:w-56 min-w-0">
                 <span class="hidden sm:inline text-[10px] text-slate-500">REPLAY</span>
-                <input id="tt-slider" type="range" min="0" max="0" value="0" aria-label="Time-travel historical telemetry scrubber" class="flex-1 min-w-0 w-full accent-cyan-400 cursor-pointer" />
+                <input id="tt-slider" type="range" min="0" max="0" value="0" aria-label="Replay recent moments" class="flex-1 min-w-0 w-full accent-cyan-400 cursor-pointer" />
               </div>
               <div id="tt-summary-wrap" class="flex-1 min-w-0">
                 <div id="tt-summary" class="truncate text-slate-300">
-                  Streaming live payment telemetry &amp; SHA-256 ledger snapshots...
+                  Showing live Rupee payments and safety records...
                 </div>
               </div>
               <button type="button" id="btn-toggle-iso-wire" class="px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-[11px] font-semibold shrink-0 whitespace-nowrap">
-                ISO 8583 Wire
+                Payment Message
               </button>
             </footer>
 
@@ -789,20 +801,20 @@ class AegisCommandCenter {
             <div id="cmdk-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-start justify-center pt-16 sm:pt-20 px-4">
               <div class="w-full max-w-xl aegis-panel rounded-xl overflow-hidden shadow-2xl">
                 <div class="p-3 border-b border-slate-800 flex items-center gap-2">
-                  <input id="cmdk-input" type="text" placeholder="Search Transaction ID, Cardholder (Rohan Mehta / CH-0001), Merchant, or Device..." class="flex-1 bg-transparent text-sm font-mono-num text-slate-100 focus:outline-none" />
+                  <input id="cmdk-input" type="text" placeholder="Search Customer (Rohan), Shop, Phone, or Payment ID..." class="flex-1 bg-transparent text-sm font-mono-num text-slate-100 focus:outline-none" />
                   <button type="button" id="btn-close-cmdk" class="px-2 py-1 rounded bg-slate-900 text-xs text-slate-400 hover:text-slate-200">ESC</button>
                 </div>
                 <div id="cmdk-results" class="max-h-80 overflow-y-auto divide-y divide-slate-800/70"></div>
               </div>
             </div>
 
-            <!-- ZK-KYC ZERO-KNOWLEDGE PROOF VERIFICATION MODAL -->
+            <!-- PRIVACY-SAFE ID CHECK MODAL -->
             <div id="zkp-modal" role="dialog" aria-modal="true" aria-labelledby="zkp-modal-title" class="hidden fixed inset-0 z-[65] bg-black/80 flex items-center justify-center p-4">
               <div class="w-full max-w-2xl aegis-panel rounded-2xl border border-emerald-400/45 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
                 <div class="px-4 py-3 border-b border-slate-800 bg-[#0A101C] flex items-center justify-between gap-2">
                   <div>
-                    <div class="font-mono-num text-[10px] text-emerald-300 tracking-widest uppercase">Zero-Knowledge Compliance Attestation</div>
-                    <h2 id="zkp-modal-title" class="text-sm font-bold text-white">ZK-KYC Groth16 Proof Verifier (Zero PII Exposure)</h2>
+                    <div class="font-mono-num text-[10px] text-emerald-300 tracking-widest uppercase">Privacy-Safe Verification</div>
+                    <h2 id="zkp-modal-title" class="text-sm font-bold text-white">Verified Customer Without Sharing Private Details</h2>
                   </div>
                   <button type="button" id="btn-close-zkp" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300">✕</button>
                 </div>
@@ -877,6 +889,7 @@ class AegisCommandCenter {
     this.stageWarRoomEl = this.rootEl.querySelector('#stage-warroom')!;
     this.stageSpatialXrEl = this.rootEl.querySelector('#stage-spatialxr')!;
     this.stageThreatDefenseEl = this.rootEl.querySelector('#stage-threatdefense')!;
+    this.stageFrontierLabEl = this.rootEl.querySelector('#stage-frontierlab')!;
     this.stageAiLabEl = this.rootEl.querySelector('#stage-ailab')!;
 
     this.inspectorDrawerEl = this.rootEl.querySelector('#inspector-drawer')!;
@@ -1159,6 +1172,33 @@ class AegisCommandCenter {
     this.threatDefenseView = new ThreatDefenseView();
     this.stageThreatDefenseEl.appendChild(this.threatDefenseView.root);
 
+    this.frontierLabView = new FrontierLabView({
+      onOpenRicciGraph: () => {
+        this.switchTab('topology');
+        this.setCanvasMode('2d');
+        this.topologyGraph?.setRicciLens(true);
+        const ricciBtn = this.rootEl.querySelector('#btn-graph-ricci');
+        if (ricciBtn) {
+          ricciBtn.className =
+            'px-2 py-1 rounded-md bg-violet-500/25 border border-violet-400/65 text-violet-100 text-[11px] font-semibold whitespace-nowrap';
+        }
+        this.frontierLabView.setRicciState(this.topologyGraph?.getRicciSummary() ?? null, true);
+      },
+      onTriggerScenario: async (scenario) => {
+        const res = await fetch('/api/chaos/scenario', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario }),
+        });
+        const data = await res.json();
+        if (data.dashboard) {
+          this.applyDashboard(data.dashboard as DashboardState);
+        }
+        await this.refreshGraph();
+      },
+    });
+    this.stageFrontierLabEl.appendChild(this.frontierLabView.root);
+
     this.aiLabView = new AiLabView();
     this.stageAiLabEl.appendChild(this.aiLabView.root);
   }
@@ -1211,6 +1251,23 @@ class AegisCommandCenter {
     this.rootEl.querySelector('#btn-graph-rings')?.addEventListener('click', () => {
       this.topologyGraph?.setRingOnlyFilter(true);
       setGraphFilterBtnState(true);
+    });
+    const setRicciBtnState = (enabled: boolean) => {
+      const ricciBtn = this.rootEl.querySelector('#btn-graph-ricci');
+      if (ricciBtn) {
+        ricciBtn.className = enabled
+          ? 'px-2 py-1 rounded-md bg-violet-500/25 border border-violet-400/65 text-violet-100 text-[11px] font-semibold whitespace-nowrap'
+          : 'px-2 py-1 rounded-md bg-slate-900/90 hover:bg-violet-500/20 border border-slate-700 text-slate-300 text-[11px] font-medium whitespace-nowrap';
+      }
+    };
+    this.rootEl.querySelector('#btn-graph-ricci')?.addEventListener('click', () => {
+      const next = !(this.topologyGraph?.isRicciLensEnabled() ?? false);
+      this.topologyGraph?.setRicciLens(next);
+      setRicciBtnState(next);
+      this.frontierLabView.setRicciState(this.topologyGraph?.getRicciSummary() ?? null, next);
+    });
+    this.rootEl.querySelector('#btn-top-frontier-lab')?.addEventListener('click', () => {
+      this.switchTab('frontierlab');
     });
     this.rootEl.querySelector('#btn-graph-reset')?.addEventListener('click', () => {
       this.topologyGraph?.resetCamera();
@@ -1390,6 +1447,7 @@ class AegisCommandCenter {
       btn.addEventListener('click', async () => {
         const scenario = btn.getAttribute('data-chaos') as ChaosScenario | null;
         if (!scenario) return;
+        this.frontierLabView.onScenarioChanged(scenario);
         const res = await fetch('/api/chaos/scenario', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1405,6 +1463,8 @@ class AegisCommandCenter {
       });
     });
 
+    acousticAlerts.bindGlobalGestureUnlock();
+    this.muteBtnEl.textContent = acousticAlerts.muted ? 'Audio: Muted' : 'Audio: Live';
     acousticAlerts.onMuteChange((muted) => {
       this.muteBtnEl.textContent = muted ? 'Audio: Muted' : 'Audio: Live';
     });
@@ -1502,7 +1562,7 @@ class AegisCommandCenter {
         return;
       }
       const rec = new SpeechRec();
-      rec.lang = 'en-US';
+      rec.lang = 'en-IN';
       rec.interimResults = false;
       this.appendCopilotLog('system', 'Listening for voice command...');
       rec.onresult = (ev) => {
@@ -1596,18 +1656,27 @@ class AegisCommandCenter {
     this.appendCopilotLog('user', prompt);
     this.copilotInputEl.value = '';
     try {
-      const res = await fetch(endpoint, {
+      const { ok, data } = await safeFetchJson<{
+        text?: string;
+        engine?: string;
+        executedResults?: Array<{
+          name: string;
+          summary: string;
+          uiAction?: Record<string, unknown>;
+        }>;
+        dashboard?: DashboardState;
+      }>(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        this.appendCopilotLog('error', data.error || 'Co-Pilot execution failed');
+      if (!ok) {
+        this.appendCopilotLog('error', data.error || 'Smart Helper execution failed');
         return;
       }
       if (data.text) {
-        this.appendCopilotLog('assistant', `[${data.engine}] ${data.text}`);
+        const prefix = data.engine ? `[${data.engine}] ` : '';
+        this.appendCopilotLog('assistant', `${prefix}${data.text}`);
       }
       const executed = (data.executedResults ?? []) as Array<{
         name: string;
@@ -1710,6 +1779,8 @@ class AegisCommandCenter {
     this.vaultArena3D?.resize();
     this.deepMlOpsView.resize();
     this.telemetryView.resize();
+    this.ledgerView.resize();
+    this.frontierLabView.resize();
   }
 
   private openSignInModal(): void {
@@ -1929,11 +2000,22 @@ class AegisCommandCenter {
     this.stageWarRoomEl.classList.toggle('hidden', tab !== 'warroom');
     this.stageSpatialXrEl.classList.add('hidden');
     this.stageThreatDefenseEl.classList.toggle('hidden', tab !== 'threatdefense');
+    this.stageFrontierLabEl.classList.toggle('hidden', tab !== 'frontierlab');
     this.stageAiLabEl.classList.toggle('hidden', tab !== 'ailab');
     this.xrScene?.setActiveInViewport(false);
 
+    const topFrontierBtn = this.rootEl.querySelector('#btn-top-frontier-lab');
+    if (topFrontierBtn) {
+      topFrontierBtn.className =
+        tab === 'frontierlab'
+          ? 'px-2.5 py-1.5 rounded-lg bg-violet-500/30 border border-violet-300 text-[11px] font-semibold text-white whitespace-nowrap transition-colors'
+          : 'px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-violet-500/20 border border-violet-400/50 text-[11px] font-semibold text-violet-200 whitespace-nowrap transition-colors';
+    }
+
     this.updateLeftRailHighlight();
     this.threatDefenseView.setActive(tab === 'threatdefense');
+    this.ledgerView.setActive(tab === 'ledger');
+    this.frontierLabView.setActive(tab === 'frontierlab');
 
     if (tab === 'topology') {
       this.setCanvasMode('2d');
@@ -1945,6 +2027,10 @@ class AegisCommandCenter {
         requestAnimationFrame(() => this.telemetryView.onShow());
       } else if (tab === 'deepml') {
         requestAnimationFrame(() => this.deepMlOpsView.resize());
+      } else if (tab === 'ledger') {
+        requestAnimationFrame(() => this.ledgerView.resize());
+      } else if (tab === 'frontierlab') {
+        requestAnimationFrame(() => this.frontierLabView.resize());
       }
     }
   }
@@ -1952,6 +2038,8 @@ class AegisCommandCenter {
   private openXrSimulatorOverlay(): void {
     this.vaultArena3D?.setVisible(false);
     this.threatDefenseView.setActive(false);
+    this.ledgerView.setActive(false);
+    this.frontierLabView.setActive(false);
     this.stageTopologyEl.classList.add('hidden');
     this.stageSpatialXrEl.classList.remove('hidden');
     this.ensureXrInitialized();
@@ -2013,6 +2101,10 @@ class AegisCommandCenter {
     this.graphNodes = data.nodes;
     this.graphEdges = data.edges;
     this.topologyGraph?.updateData(data.nodes, data.edges);
+    this.frontierLabView.setRicciState(
+      this.topologyGraph?.getRicciSummary() ?? null,
+      this.topologyGraph?.isRicciLensEnabled() ?? false,
+    );
     const pill = this.rootEl.querySelector('#graph-summary-pill');
     if (pill) {
       pill.textContent = `${data.nodes.length}N • ${data.edges.length}E • ${data.sccs.length} SCC`;
@@ -2027,7 +2119,7 @@ class AegisCommandCenter {
     setText('#kpi-tps', `${frame.liveTps}`);
     setText('#kpi-p99', `${frame.p99LatencyMs.toFixed(1)}ms`);
     setText('#kpi-cache', `${frame.cacheHitRatePct.toFixed(1)}%`);
-    setText('#kpi-prevented', `$${frame.preventedFraudUsd.toLocaleString()}`);
+    setText('#kpi-prevented', `₹${frame.preventedFraudUsd.toLocaleString('en-IN')}`);
     setText('#kpi-merkle', `${frame.merkleRootHash.slice(0, 10)}…`);
     setText('#rail-scenario', frame.scenario.replace(/_/g, ' '));
     setText('#rail-scc', String(frame.sccRingCount));
@@ -2049,13 +2141,13 @@ class AegisCommandCenter {
 
     const frame = this.timeTravelFrames[activeIdx];
     if (frame) {
-      const tStr = new Date(frame.timestamp).toLocaleTimeString();
+      const tStr = new Date(frame.timestamp).toLocaleTimeString('en-IN');
       this.timeTravelSummaryEl.innerHTML = `
         <span class="text-cyan-300">Offset #${frame.kafkaOffset}</span>
         • <span class="text-slate-400">${tStr}</span>
         • Merkle <span class="text-emerald-300">${escapeHtml(frame.merkleRootHash.slice(0, 10))}…</span>
         • TPS <span class="text-slate-100">${frame.liveTps}</span>
-        • Ledger <span class="text-cyan-200">$${(frame.totalDebitsCents / 100).toLocaleString()}</span>
+        • Ledger <span class="text-cyan-200">₹${(frame.totalDebitsCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
         • <span class="text-violet-300">${escapeHtml(frame.topTxSummary)}</span>
       `;
     }
@@ -2082,12 +2174,12 @@ class AegisCommandCenter {
       setText('#kpi-tps', `${t.liveTps}`);
       setText('#kpi-p99', `${t.p99LatencyMs.toFixed(1)}ms`);
       setText('#kpi-cache', `${t.cacheHitRatePct.toFixed(1)}%`);
-      setText('#kpi-prevented', `$${t.preventedFraudUsd.toLocaleString()}`);
+      setText('#kpi-prevented', `₹${t.preventedFraudUsd.toLocaleString('en-IN')}`);
       setText('#kpi-hw-val', `${Math.round(t.cpuUsagePct ?? 0)}%/${Math.round(t.gpuUsagePct ?? 0)}%`);
       setText('#kpi-merkle', `${(t.merkleRootHash ?? '').slice(0, 10)}…`);
       setText('#mkpi-tps', `${t.liveTps}`);
       setText('#mkpi-p99', `${t.p99LatencyMs.toFixed(1)}ms`);
-      setText('#mkpi-prevented', `$${t.preventedFraudUsd.toLocaleString()}`);
+      setText('#mkpi-prevented', `₹${t.preventedFraudUsd.toLocaleString('en-IN')}`);
       setText('#mkpi-hw', `${Math.round(t.cpuUsagePct ?? 0)}%/${Math.round(t.gpuUsagePct ?? 0)}%`);
       setText('#mkpi-scc', String(t.sccRingCount));
       setText('#rail-scenario', t.scenario.replace(/_/g, ' '));
@@ -2321,57 +2413,57 @@ class AegisCommandCenter {
     this.zkpModalBodyEl.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/90 border border-slate-800 rounded-xl p-3">
         <div>
-          <div class="text-[10px] text-slate-400">CROSS-BORDER TRANSACTION CORRIDOR</div>
+          <div class="text-[10px] text-slate-400">INTERNATIONAL PAYMENT ROUTE</div>
           <div class="text-sm font-bold text-cyan-300 mt-0.5">
             ${escapeHtml(tx.cardholderId)} (${escapeHtml(z.publicSignals.originCountry)}) → ${escapeHtml(tx.merchantId)} (${escapeHtml(z.publicSignals.destinationCountry)})
           </div>
-          <div class="text-[10.5px] text-slate-400 mt-0.5">Snowflake ${escapeHtml(tx.snowflakeId)} · $${(tx.amountCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+          <div class="text-[10.5px] text-slate-400 mt-0.5">Payment ${escapeHtml(tx.snowflakeId)} · ₹${(tx.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</div>
         </div>
         <span class="px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
           z.verified
             ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
             : 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-        }">${z.verified ? 'ZK-KYC VERIFIED' : 'SANCTIONS HOLD'}</span>
+        }">${z.verified ? 'PRIVACY CHECK PASSED' : 'SAFETY HOLD'}</span>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
-          <div class="text-[10px] text-slate-500">PROOF SCHEME &amp; CIRCUIT</div>
+          <div class="text-[10px] text-slate-500">PRIVACY CHECK METHOD</div>
           <div class="text-cyan-200 font-semibold">${escapeHtml(z.scheme)}</div>
-          <div class="text-[10.5px] text-slate-400">${escapeHtml(z.circuitId)} · VK ${escapeHtml(z.verifierKeyId)}</div>
+          <div class="text-[10.5px] text-slate-400">${escapeHtml(z.circuitId)} · Key ${escapeHtml(z.verifierKeyId)}</div>
         </div>
         <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
-          <div class="text-[10px] text-slate-500">REGULATORY FRAMEWORK</div>
+          <div class="text-[10px] text-slate-500">SAFETY RULES CHECKED</div>
           <div class="text-emerald-300 font-semibold">${escapeHtml(z.publicSignals.regulatoryFramework)}</div>
-          <div class="text-[10.5px] text-slate-400">Verify Latency: ${z.verificationTimeMs} ms · Raw PII Exposed: 0 bytes</div>
+          <div class="text-[10.5px] text-slate-400">Check Time: ${z.verificationTimeMs} ms · Private Info Shared: 0 bytes</div>
         </div>
       </div>
 
       <div class="bg-slate-950/90 border border-cyan-500/30 rounded-lg p-3 space-y-1.5 text-[10.5px]">
-        <div class="text-[10px] text-cyan-300 font-semibold">CRYPTOGRAPHIC ZK-SNARK COMMITMENT &amp; PROOF DIGEST</div>
-        <div class="break-all"><span class="text-slate-500">Proof Hash:</span> <span class="text-emerald-300">${escapeHtml(z.proofHash)}</span></div>
-        <div class="break-all"><span class="text-slate-500">Commitment:</span> <span class="text-cyan-200">${escapeHtml(z.commitment)}</span></div>
-        <div class="break-all"><span class="text-slate-500">Nullifier:</span> <span class="text-violet-300">${escapeHtml(z.nullifierHash)}</span></div>
+        <div class="text-[10px] text-cyan-300 font-semibold">DIGITAL SAFETY SEAL (NO PRIVATE INFO SHOWN)</div>
+        <div class="break-all"><span class="text-slate-500">Seal ID:</span> <span class="text-emerald-300">${escapeHtml(z.proofHash)}</span></div>
+        <div class="break-all"><span class="text-slate-500">Lock Code:</span> <span class="text-cyan-200">${escapeHtml(z.commitment)}</span></div>
+        <div class="break-all"><span class="text-slate-500">One-Time Tag:</span> <span class="text-violet-300">${escapeHtml(z.nullifierHash)}</span></div>
         <div class="grid grid-cols-1 gap-1 pt-1 text-[10px] text-slate-400">
-          <div class="truncate">π_A (G1): ${escapeHtml(z.proofPoints.pi_a)}</div>
-          <div class="truncate">π_B (G2): ${escapeHtml(z.proofPoints.pi_b)}</div>
-          <div class="truncate">π_C (G1): ${escapeHtml(z.proofPoints.pi_c)}</div>
+          <div class="truncate">Part A: ${escapeHtml(z.proofPoints.pi_a)}</div>
+          <div class="truncate">Part B: ${escapeHtml(z.proofPoints.pi_b)}</div>
+          <div class="truncate">Part C: ${escapeHtml(z.proofPoints.pi_c)}</div>
         </div>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
-          <div class="text-[10px] text-emerald-300 font-semibold">PUBLIC COMPLIANCE SIGNALS</div>
-          <div class="text-[10.5px] text-slate-200">• Jurisdiction Cleared: <span class="text-emerald-300">${String(z.publicSignals.jurisdictionPassed)}</span></div>
-          <div class="text-[10.5px] text-slate-200">• OFAC / Sanctions Check: <span class="${z.publicSignals.sanctionsCleared ? 'text-emerald-300' : 'text-rose-300'}">${String(z.publicSignals.sanctionsCleared)}</span></div>
-          <div class="text-[10.5px] text-slate-200">• Statutory Tier Valid: <span class="text-emerald-300">${String(z.publicSignals.amountTierValid)}</span></div>
+          <div class="text-[10px] text-emerald-300 font-semibold">PUBLIC SAFETY RESULTS</div>
+          <div class="text-[10.5px] text-slate-200">• Country Approved: <span class="text-emerald-300">${String(z.publicSignals.jurisdictionPassed)}</span></div>
+          <div class="text-[10.5px] text-slate-200">• Watchlist Clear: <span class="${z.publicSignals.sanctionsCleared ? 'text-emerald-300' : 'text-rose-300'}">${String(z.publicSignals.sanctionsCleared)}</span></div>
+          <div class="text-[10.5px] text-slate-200">• Amount Limit Valid: <span class="text-emerald-300">${String(z.publicSignals.amountTierValid)}</span></div>
         </div>
         <div class="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
-          <div class="text-[10px] text-violet-300 font-semibold">SHIELDED PRIVATE WITNESS (NEVER EXPOSED)</div>
+          <div class="text-[10px] text-violet-300 font-semibold">HIDDEN PRIVATE DETAILS (KEPT SECRET)</div>
           ${z.redactedPiiFields
             .map(
               (field) =>
-                `<div class="text-[10.5px] text-slate-400">• ${escapeHtml(field)}: <span class="text-rose-300">[REDACTED]</span></div>`,
+                `<div class="text-[10.5px] text-slate-400">• ${escapeHtml(field)}: <span class="text-rose-300">[HIDDEN]</span></div>`,
             )
             .join('')}
         </div>
@@ -2379,9 +2471,9 @@ class AegisCommandCenter {
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
         <button type="button" id="btn-run-zkp-verify" class="px-4 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200 text-xs font-bold">
-          Verify Proof Mathematically
+          Verify Safety Seal Now
         </button>
-        <span class="text-[10.5px] text-slate-400">Runs server-side Groth16 commitment &amp; pairing check</span>
+        <span class="text-[10.5px] text-slate-400">Confirms customer passed checks without revealing identity</span>
       </div>
       <div id="zkp-verify-output" class="hidden rounded-lg bg-slate-950 border border-emerald-500/40 p-3 space-y-1.5 text-[10.5px]"></div>
     `;
@@ -2502,6 +2594,14 @@ class AegisCommandCenter {
               msg.latestTransaction,
               ...this.dashboard.transactions.slice(0, 29),
             ];
+            const amtRs = Math.round(msg.latestTransaction.amountCents / 100);
+            this.frontierLabView.onPaymentTelemetry(amtRs);
+            if (sharedMlDsaEngine.hybridModeEnabled && msg.latestTransaction.amountCents >= 100_000) {
+              sharedMlDsaEngine.signHighValueSettlement({
+                snowflakeId: msg.latestTransaction.snowflakeId,
+                amountRs: amtRs,
+              });
+            }
           }
           if (msg.latestIso8583) {
             this.dashboard.iso8583Frames = [
@@ -2543,13 +2643,13 @@ class AegisCommandCenter {
     this.inspectorContentEl.innerHTML = `
       <div id="inspector-node-slot"></div>
       <div class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 space-y-2">
-        <div class="text-[11px] font-mono-num text-slate-400">SHORTEST PATH TRACER (BFS)</div>
+        <div class="text-[11px] font-mono-num text-slate-400">FIND CONNECTION BETWEEN TWO PEOPLE</div>
         <div class="flex gap-1.5">
-          <input id="path-from" type="text" value="CH-0001" aria-label="Path source node" class="w-1/2 bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono-num text-[11px] text-slate-100" />
-          <input id="path-to" type="text" value="M-VELO-EX" aria-label="Path target node" class="w-1/2 bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono-num text-[11px] text-slate-100" />
+          <input id="path-from" type="text" value="CH-0001" aria-label="Start person" class="w-1/2 bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono-num text-[11px] text-slate-100" />
+          <input id="path-to" type="text" value="M-VELO-EX" aria-label="End shop" class="w-1/2 bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono-num text-[11px] text-slate-100" />
         </div>
         <div class="flex gap-1.5">
-          <button type="button" id="btn-trace-path" class="flex-1 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-mono-num text-[11px]">Trace Hops</button>
+          <button type="button" id="btn-trace-path" class="flex-1 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-mono-num text-[11px]">Show Path</button>
           <button type="button" id="btn-clear-path" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-400 text-[11px]">Clear</button>
         </div>
         <div id="path-trace-output" class="text-[11px] font-mono-num text-slate-400"></div>
@@ -2558,35 +2658,35 @@ class AegisCommandCenter {
       <div id="inspector-dna-slot"></div>
       <div class="bg-slate-950/85 border border-violet-500/30 rounded-lg p-3 space-y-2.5">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-mono-num text-violet-300 font-semibold">COUNTERFACTUAL "WHAT-IF" SLIDERS</span>
+          <span class="text-[11px] font-mono-num text-violet-300 font-semibold">"WHAT-IF" RISK TEST SLIDERS</span>
           <span id="cf-score-pill" class="px-1.5 py-0.5 rounded font-mono-num text-[10.5px] bg-amber-500/20 text-amber-300 border border-amber-500/40">—</span>
         </div>
         <div class="space-y-2 font-mono-num text-[10.5px]">
           <label class="block">
             <div class="flex justify-between text-slate-300 mb-0.5">
-              <span>Device Velocity (1h)</span>
-              <span id="cf-vel-val" class="text-cyan-300">7 tx/hr</span>
+              <span>Payments Per Hour</span>
+              <span id="cf-vel-val" class="text-cyan-300">7 /hr</span>
             </div>
             <input id="cf-vel" type="range" min="0" max="20" step="1" value="7" class="w-full accent-cyan-400" />
           </label>
           <label class="block">
             <div class="flex justify-between text-slate-300 mb-0.5">
-              <span>Geo-Travel Distance</span>
+              <span>Travel Distance Jump</span>
               <span id="cf-geo-val" class="text-cyan-300">1,800 km</span>
             </div>
             <input id="cf-geo" type="range" min="0" max="10000" step="100" value="1800" class="w-full accent-cyan-400" />
           </label>
           <label class="block">
             <div class="flex justify-between text-slate-300 mb-0.5">
-              <span>Merchant MCC Risk Prior</span>
+              <span>Shop Category Risk</span>
               <span id="cf-mcc-val" class="text-cyan-300">62%</span>
             </div>
             <input id="cf-mcc" type="range" min="5" max="95" step="1" value="62" class="w-full accent-violet-400" />
           </label>
           <label class="block">
             <div class="flex justify-between text-slate-300 mb-0.5">
-              <span>Transaction Amount</span>
-              <span id="cf-amt-val" class="text-cyan-300">$2,200</span>
+              <span>Payment Amount</span>
+              <span id="cf-amt-val" class="text-cyan-300">₹2,200</span>
             </div>
             <input id="cf-amt" type="range" min="50" max="10000" step="50" value="2200" class="w-full accent-violet-400" />
           </label>
@@ -2608,7 +2708,7 @@ class AegisCommandCenter {
       setLbl('#cf-vel-val', `${vel} tx/hr`);
       setLbl('#cf-geo-val', `${geo.toLocaleString()} km`);
       setLbl('#cf-mcc-val', `${Math.round(mcc * 100)}%`);
-      setLbl('#cf-amt-val', `$${amt.toLocaleString()}`);
+      setLbl('#cf-amt-val', `₹${amt.toLocaleString('en-IN')}`);
 
       const features = {
         amountUsd: amt,
@@ -2687,24 +2787,24 @@ class AegisCommandCenter {
             : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">HEALTHY</span>';
 
       nodeSlot.innerHTML = `
-        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">3D SHARD TOWER METRICS</div>
+        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">3D SERVER TOWER DETAILS</div>
         <div class="bg-slate-950/90 border border-cyan-500/40 rounded-lg p-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-mono-num font-bold text-cyan-300">${escapeHtml(sel3d.shard.id)} (S${sel3d.shard.shardIndex})</span>
+            <span class="font-mono-num font-bold text-cyan-300">Server #${sel3d.shard.shardIndex + 1} (${escapeHtml(sel3d.shard.id)})</span>
             ${statusBadge}
           </div>
           <div class="bg-slate-900/90 border border-slate-800 rounded p-2 font-mono-num text-[10.5px]">
-            <div class="text-[9.5px] text-slate-500">FNV-1A CONSISTENT HASH RANGE</div>
+            <div class="text-[9.5px] text-slate-500">ASSIGNED TRAFFIC RANGE</div>
             <div class="text-violet-300 font-semibold mt-0.5">${escapeHtml(sel3d.hashRangeHex)}</div>
           </div>
           <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
-            <div class="bg-slate-900 p-1.5 rounded">Active Conn: <span class="text-cyan-300">${sel3d.activeConnections}</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Kafka Lag: <span class="${sel3d.kafkaLag > 20 ? 'text-amber-300' : 'text-emerald-300'}">${sel3d.kafkaLag} msg</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Shard p99: <span class="${sel3d.p99Ms > 60 ? 'text-rose-300' : 'text-cyan-200'}">${sel3d.p99Ms.toFixed(1)} ms</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Routed TX: <span class="text-slate-100">${sel3d.shard.routedCount.toLocaleString()}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Live Links: <span class="text-cyan-300">${sel3d.activeConnections}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Queue Wait: <span class="${sel3d.kafkaLag > 20 ? 'text-amber-300' : 'text-emerald-300'}">${sel3d.kafkaLag} msg</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Response Time: <span class="${sel3d.p99Ms > 60 ? 'text-rose-300' : 'text-cyan-200'}">${sel3d.p99Ms.toFixed(1)} ms</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Handled: <span class="text-slate-100">${sel3d.shard.routedCount.toLocaleString()}</span></div>
           </div>
           <button type="button" id="btn-3d-toggle-shard" data-shard-id="${escapeHtml(sel3d.shard.id)}" class="w-full py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 font-mono-num text-[11px] font-semibold">
-            ${sel3d.shard.healthy ? 'Simulate Shard Failover (Mark Down)' : 'Restore Shard to Hash Ring'}
+            ${sel3d.shard.healthy ? 'Test Server Offline (Backup Mode)' : 'Bring Server Back Online'}
           </button>
         </div>
       `;
@@ -2718,24 +2818,24 @@ class AegisCommandCenter {
       });
     } else if (sel3d && sel3d.kind === 'VAULT') {
       nodeSlot.innerHTML = `
-        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">3D ACID VAULT CORE INSPECTOR</div>
+        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">CENTRAL BANK CORE DETAILS</div>
         <div class="bg-slate-950/90 border border-cyan-500/40 rounded-lg p-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-mono-num font-bold text-cyan-300">CENTRAL ACID VAULT</span>
+            <span class="font-mono-num font-bold text-cyan-300">MAIN SAFE BANK VAULT</span>
             <span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num ${
               sel3d.balanced
                 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
                 : 'bg-rose-500/20 text-rose-300 border border-rose-500/45'
-            }">${sel3d.balanced ? 'SUM(DR) = SUM(CR)' : 'DRIFT ALERT'}</span>
+            }">${sel3d.balanced ? 'BOOKS BALANCED' : 'CHECK ALERT'}</span>
           </div>
           <div class="bg-slate-900/90 border border-slate-800 rounded p-2 font-mono-num text-[10.5px]">
-            <div class="text-[9.5px] text-slate-500">SHA-256 MERKLE COMMIT ROOT</div>
+            <div class="text-[9.5px] text-slate-500">TAMPER-PROOF SEAL</div>
             <div class="text-emerald-300 font-semibold mt-0.5 truncate">${escapeHtml(sel3d.merkleRootHash)}</div>
           </div>
           <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
-            <div class="bg-slate-900 p-1.5 rounded">Total Debits: <span class="text-cyan-200">$${(sel3d.totalDebitsCents / 100).toLocaleString()}</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Total Credits: <span class="text-cyan-200">$${(sel3d.totalCreditsCents / 100).toLocaleString()}</span></div>
-            <div class="bg-slate-900 p-1.5 rounded">Live TPS: <span class="text-cyan-300">${sel3d.tps}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Money Out: <span class="text-cyan-200">₹${(sel3d.totalDebitsCents / 100).toLocaleString('en-IN')}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Money In: <span class="text-cyan-200">₹${(sel3d.totalCreditsCents / 100).toLocaleString('en-IN')}</span></div>
+            <div class="bg-slate-900 p-1.5 rounded">Payments/s: <span class="text-cyan-300">${sel3d.tps}</span></div>
             <div class="bg-slate-900 p-1.5 rounded">Active Rules: <span class="text-violet-300">${sel3d.activePublishedRules}</span></div>
           </div>
         </div>
@@ -2771,7 +2871,7 @@ class AegisCommandCenter {
           : '';
 
       nodeSlot.innerHTML = `
-        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">SELECTED GRAPH ENTITY</div>
+        <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">SELECTED ITEM</div>
         ${
           sel
             ? `
@@ -2780,13 +2880,13 @@ class AegisCommandCenter {
               <span class="font-mono-num font-semibold text-cyan-300">${escapeHtml(sel.node.id)}</span>
               <span class="px-1.5 py-0.5 rounded text-[10px] font-mono-num ${
                 sel.node.inFraudRing ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'
-              }">${sel.node.inFraudRing ? `SCC RING #${sel.node.sccId ?? 1}` : sel.node.kind}</span>
+              }">${sel.node.inFraudRing ? `SCAM RING #${sel.node.sccId ?? 1}` : sel.node.kind}</span>
             </div>
             <div class="text-slate-300 font-medium">${escapeHtml(sel.node.label)}</div>
             <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[11px]">
-              <div class="bg-slate-900 p-1.5 rounded">PageRank: <span class="text-amber-300">${(sel.node.propagatedRisk * 100).toFixed(1)}%</span></div>
-              <div class="bg-slate-900 p-1.5 rounded">Louvain: <span class="text-violet-300">C-${sel.node.communityId}</span></div>
-              <div class="bg-slate-900 p-1.5 rounded">Volume: <span class="text-slate-100">$${sel.node.volumeUsd.toLocaleString()}</span></div>
+              <div class="bg-slate-900 p-1.5 rounded">Risk Score: <span class="text-amber-300">${(sel.node.propagatedRisk * 100).toFixed(1)}%</span></div>
+              <div class="bg-slate-900 p-1.5 rounded">Group: <span class="text-violet-300">G-${sel.node.communityId}</span></div>
+              <div class="bg-slate-900 p-1.5 rounded">Total: <span class="text-slate-100">₹${sel.node.volumeUsd.toLocaleString('en-IN')}</span></div>
               <div class="bg-slate-900 p-1.5 rounded">Links: <span class="text-cyan-300">${sel.neighbors.length}</span></div>
             </div>
             ${cardControlHtml}
@@ -2796,8 +2896,8 @@ class AegisCommandCenter {
           <div class="bg-slate-950/75 border border-slate-800 rounded-lg p-3 text-slate-400">
             ${
               this.canvasVizMode === '3d'
-                ? 'Click any Shard Tower or the Central ACID Vault Core in the 3D Arena to inspect live Consistent Hash range, Kafka lag, and connections.'
-                : 'Click any node in the 2D Topology Graph to isolate its neighborhood and inspect Tarjan SCC & PageRank risk.'
+                ? 'Click any Server Tower or the Central Bank Core in the 3D view to check its health and live speed.'
+                : 'Click any circle in the 2D Map to see its connections, risk score, and card lock status.'
             }
           </div>
         `
@@ -2881,25 +2981,25 @@ class AegisCommandCenter {
     mlSlot.innerHTML = `
       <div class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-mono-num text-slate-400">LATEST ML &amp; SHAP ENSEMBLE</span>
+          <span class="text-[11px] font-mono-num text-slate-400">LATEST PAYMENT RISK SCORE</span>
           <span class="font-mono-num text-[11px] text-cyan-300">${(latestTx.risk.ensembleRiskScore * 100).toFixed(1)}%</span>
         </div>
         <div class="font-mono-num text-[11px] text-slate-300">
-          ${escapeHtml(latestTx.cardholderId)} → ${escapeHtml(latestTx.merchantId)} ($${(latestTx.amountCents / 100).toFixed(2)})
+          ${escapeHtml(latestTx.cardholderId)} → ${escapeHtml(latestTx.merchantId)} (₹${(latestTx.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
         </div>
         ${flaggedAlertHtml}
         ${zkpBadgeHtml}
         <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[10px] text-slate-400">
-          <div>IsoForest: <span class="text-slate-200">${latestTx.risk.isolationForestScore.toFixed(2)}</span></div>
-          <div>XGBoost: <span class="text-slate-200">${latestTx.risk.xgboostScore.toFixed(2)}</span></div>
+          <div>Unusual Check: <span class="text-slate-200">${latestTx.risk.isolationForestScore.toFixed(2)}</span></div>
+          <div>Pattern Check: <span class="text-slate-200">${latestTx.risk.xgboostScore.toFixed(2)}</span></div>
         </div>
         <div class="space-y-1.5 pt-1">${shapHtml}</div>
         <div class="flex gap-1.5 pt-1">
           <button type="button" id="btn-inspector-triage" class="flex-1 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/45 text-violet-200 text-xs font-semibold">
-            Dispute Desk
+            Open Dispute Case
           </button>
           <button type="button" id="btn-inspector-iso" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/45 text-cyan-200 font-mono-num text-[11px] font-semibold">
-            ISO 8583
+            Payment Message
           </button>
         </div>
       </div>
@@ -2925,12 +3025,12 @@ class AegisCommandCenter {
     if (dnaSlot && dna) {
       const riskPct = (dna.sequenceRiskScore * 100).toFixed(1);
       const dnaFlagLabel = dna.smurfingSplitDetected
-        ? 'SMURFING SPLIT'
+        ? 'SPLIT TRICK'
         : dna.probeToBurstDetected
-          ? 'PROBE-TO-BURST'
+          ? 'TEST & BURST'
           : dna.sequenceRiskScore >= 0.65
-            ? 'SEQ ANOMALY'
-            : 'NOMINAL SEQ';
+            ? 'UNUSUAL TIMING'
+            : 'NORMAL PATTERN';
       const dnaFlagClass =
         dna.smurfingSplitDetected || dna.probeToBurstDetected || dna.sequenceRiskScore >= 0.7
           ? 'bg-rose-500/20 text-rose-300 border border-rose-500/45'
@@ -2964,7 +3064,7 @@ class AegisCommandCenter {
                     ? 'DEV'
                     : 'OK';
           return `
-            <div title="#${ev.index} ${escapeHtml(ev.merchantId)} ($${ev.amountUsd.toFixed(2)}) • Attn ${(ev.attentionWeight * 100).toFixed(1)}% • ${ev.tag}" class="rounded px-1 py-1.5 text-center font-mono-num" style="background:${bg};border:1px solid ${borderColor}">
+            <div title="#${ev.index} ${escapeHtml(ev.merchantId)} (₹${ev.amountUsd.toFixed(2)}) • Focus ${(ev.attentionWeight * 100).toFixed(1)}% • ${ev.tag}" class="rounded px-1 py-1.5 text-center font-mono-num" style="background:${bg};border:1px solid ${borderColor}">
               <div class="text-[8.5px] text-slate-200/90 leading-none">#${ev.index}</div>
               <div class="text-[10px] font-bold text-white leading-tight mt-0.5">${Math.round(ev.attentionWeight * 100)}%</div>
               <div class="text-[8px] text-slate-200/80 leading-none mt-0.5">${shortTag}</div>
@@ -2990,7 +3090,7 @@ class AegisCommandCenter {
           return `
             <div class="grid grid-cols-12 items-center gap-1 py-1 border-b border-slate-800/60 last:border-0 font-mono-num text-[10px]">
               <span class="col-span-2 text-slate-500">#${ev.index} ${ev.index === 1 ? 'base' : `+${ev.deltaSecFromPrev}s`}</span>
-              <span class="col-span-3 text-slate-100 font-semibold text-right">$${ev.amountUsd.toFixed(2)}</span>
+              <span class="col-span-3 text-slate-100 font-semibold text-right">₹${ev.amountUsd.toFixed(2)}</span>
               <span class="col-span-2 text-cyan-300 text-center">${escapeHtml(ev.mcc)}</span>
               <span class="col-span-3 text-slate-400 truncate" title="${escapeHtml(ev.deviceId)} @ ${tLabel}">${escapeHtml(ev.deviceId)}</span>
               <span class="col-span-2 text-right font-semibold ${tagClass}">${Math.round(ev.attentionWeight * 100)}%</span>
@@ -3002,28 +3102,28 @@ class AegisCommandCenter {
       dnaSlot.innerHTML = `
         <div class="bg-slate-950/90 border border-cyan-500/35 rounded-lg p-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[10.5px] font-mono-num text-cyan-300 font-semibold">TRANSACTION DNA TRANSFORMER</span>
+            <span class="text-[10.5px] font-mono-num text-cyan-300 font-semibold">RECENT PAYMENT PATTERN</span>
             <span class="px-1.5 py-0.5 rounded font-mono-num text-[9.5px] font-semibold ${dnaFlagClass}">${dnaFlagLabel} • ${riskPct}%</span>
           </div>
 
           <div class="grid grid-cols-3 gap-1.5 font-mono-num text-[10px]">
             <div class="bg-slate-900/90 border border-slate-800 rounded p-1.5">
-              <div class="text-[9px] text-slate-500">CARDHOLDER</div>
+              <div class="text-[9px] text-slate-500">CUSTOMER</div>
               <div class="text-cyan-200 font-semibold truncate">${escapeHtml(dna.cardholderId)}</div>
             </div>
             <div class="bg-slate-900/90 border border-slate-800 rounded p-1.5">
-              <div class="text-[9px] text-slate-500">TIME ENTROPY</div>
+              <div class="text-[9px] text-slate-500">TIMING VARIETY</div>
               <div class="${dna.interArrivalEntropy < 0.45 ? 'text-rose-300' : 'text-emerald-300'} font-semibold">${dna.interArrivalEntropy.toFixed(2)} H</div>
             </div>
             <div class="bg-slate-900/90 border border-slate-800 rounded p-1.5">
-              <div class="text-[9px] text-slate-500">AMT ACCEL</div>
+              <div class="text-[9px] text-slate-500">AMOUNT JUMP</div>
               <div class="${dna.amountAcceleration > 2.2 ? 'text-amber-300' : 'text-slate-100'} font-semibold">${dna.amountAcceleration.toFixed(1)}×</div>
             </div>
           </div>
 
           <div class="space-y-1">
             <div class="flex items-center justify-between font-mono-num text-[9.5px] text-slate-400">
-              <span>SELF-ATTENTION WEIGHT HEATMAP (8-EVENT SEQ)</span>
+              <span>LAST 8 PAYMENTS CHECK</span>
               <span class="text-cyan-300">Peak #${dna.peakAttentionIndex + 1}</span>
             </div>
             <div class="grid grid-cols-4 gap-1">${heatmapCells}</div>
@@ -3033,9 +3133,9 @@ class AegisCommandCenter {
             <div class="grid grid-cols-12 gap-1 pb-1 mb-1 border-b border-slate-800 font-mono-num text-[9px] text-slate-500">
               <span class="col-span-2">STEP</span>
               <span class="col-span-3 text-right">AMT</span>
-              <span class="col-span-2 text-center">MCC</span>
+              <span class="col-span-2 text-center">SHOP</span>
               <span class="col-span-3">DEVICE</span>
-              <span class="col-span-2 text-right">ATTN</span>
+              <span class="col-span-2 text-right">FOCUS</span>
             </div>
             ${timelineRows}
           </div>
@@ -3088,7 +3188,7 @@ class AegisCommandCenter {
       items.push(`
         <button type="button" data-search-tx="${escapeHtml(t.snowflakeId)}" class="search-tx-btn w-full text-left px-3.5 py-2.5 hover:bg-slate-900 flex items-center justify-between text-xs font-mono-num">
           <span><span class="text-violet-300 font-semibold">TX ${escapeHtml(t.snowflakeId)}</span> <span class="text-slate-400 ml-1">${escapeHtml(t.cardholderId)} → ${escapeHtml(t.merchantId)}</span></span>
-          <span class="text-[10px] text-emerald-300">$${(t.amountCents / 100).toFixed(2)}</span>
+          <span class="text-[10px] text-emerald-300">₹${(t.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
         </button>
       `);
     }

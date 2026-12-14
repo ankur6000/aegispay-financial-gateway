@@ -164,7 +164,7 @@ export class AegisStreamEngine {
 
   private seedInitialRules(): void {
     const seedPolicy =
-      'Escrow hold transactions >= $1,500 when geo velocity >= 900 km/h or entity is in an SCC ring';
+      'Escrow hold transactions >= ₹1,500 when geo velocity >= 900 km/h or entity is in an SCC ring';
     const parsed = parsePolicyLocally(seedPolicy);
     const backtest = backtestRuleOnDataset(parsed, this.historicalDataset);
     this.rules.push({
@@ -489,7 +489,7 @@ export class AegisStreamEngine {
       this.upsertEdge('CH-0005', 'CH-0004', 5800, 0.94, 'PAYMENT', true);
       this.recomputeForensics();
     } else if (scenario === 'ADVERSARIAL_SMURFING') {
-      // Inject coordinated threshold-splitting ($790-$950) burst just below $1,000 rules
+      // Inject coordinated threshold-splitting (₹790-₹950) burst just below ₹1,000 rules
       const smurfCh = 'CH-0006';
       for (let k = 0; k < 4; k++) {
         const splitCents = 79_500 + Math.round(this.rand() * 14_500);
@@ -510,7 +510,7 @@ export class AegisStreamEngine {
       this.emitKafka(
         'fraud.ring.detected',
         smurfCh,
-        'Adversarial Smurfing: 4x $795–$940 threshold-splitting burst caught by Temporal Transformer + GraphSAGE',
+        'Adversarial Smurfing: 4x ₹795–₹940 threshold-splitting burst caught by Temporal Transformer + GraphSAGE',
       );
     }
   }
@@ -850,7 +850,7 @@ export class AegisStreamEngine {
       cardholderId: chId,
       merchantId: mInfo.id,
       amountCents: params.amountCents,
-      currency: 'USD',
+      currency: 'INR',
       mcc: mInfo.mcc,
       country: hub.country,
       destinationCountry,
@@ -870,7 +870,7 @@ export class AegisStreamEngine {
       deviceId: devId,
       ipSubnet,
       amountCents: params.amountCents,
-      currency: 'USD',
+      currency: 'INR',
       mcc: mInfo.mcc,
       country: hub.country,
       destinationCountry,
@@ -938,19 +938,19 @@ export class AegisStreamEngine {
       this.emitKafka(
         'dlq.retries',
         snowflakeId,
-        `RAFT MINORITY HALT [${route.node.id}]: Write $${(params.amountCents / 100).toFixed(2)} fenced (DE-39=91) — majority 4/6 quorum preserved`,
+        `RAFT MINORITY HALT [${route.node.id}]: Write ₹${(params.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} fenced (DE-39=91) — majority 4/6 quorum preserved`,
       );
     } else if (finalStatus === 'CARD_BLOCKED') {
       this.emitKafka(
         'fraud.ring.detected',
         chId,
-        `${existingBlock ? 'BLOCKED CARD DECLINE' : 'AUTO-BLOCKED CARD'} [${this.getCardholderDisplayName(chId)} · ${maskedCardNumber}] & FLAGGED $${(params.amountCents / 100).toFixed(2)} (DE-39=59)`,
+        `${existingBlock ? 'BLOCKED CARD DECLINE' : 'AUTO-BLOCKED CARD'} [${this.getCardholderDisplayName(chId)} · ${maskedCardNumber}] & FLAGGED ₹${(params.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (DE-39=59)`,
       );
     } else {
       this.emitKafka(
         'payments.authorized',
         snowflakeId,
-        `${chId} -> ${mInfo.id} $${(params.amountCents / 100).toFixed(2)} [${finalStatus}]${flagged ? ' [FLAGGED]' : ''}${crossBorder ? ' [ZK-KYC]' : ''}`,
+        `${chId} -> ${mInfo.id} ₹${(params.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} [${finalStatus}]${flagged ? ' [FLAGGED]' : ''}${crossBorder ? ' [ZK-KYC]' : ''}`,
       );
       this.emitKafka(
         'risk.evaluated',
@@ -1048,7 +1048,7 @@ export class AegisStreamEngine {
       ? MERCHANTS[3]
       : MERCHANTS[Math.floor(this.rand() * MERCHANTS.length)];
     const amountCents = isSmurfing
-      ? 79_000 + Math.floor(this.rand() * 16_000) // $790-$950 threshold evasion splits
+      ? 79_000 + Math.floor(this.rand() * 16_000) // ₹790-₹950 threshold evasion splits
       : isBurst
         ? 100 + Math.floor(this.rand() * 99)
         : isRing
@@ -1097,7 +1097,7 @@ export class AegisStreamEngine {
       totalCreditsCents: snap.totalCreditsCents,
       sccRingCount: snap.sccRingCount,
       topTxSummary: latestTx
-        ? `${latestTx.cardholderId} → ${latestTx.merchantId} ($${(latestTx.amountCents / 100).toFixed(2)})`
+        ? `${latestTx.cardholderId} → ${latestTx.merchantId} (₹${(latestTx.amountCents / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
         : 'Baseline stream',
     });
     if (this.timeTravelFrames.length > 40) this.timeTravelFrames.shift();

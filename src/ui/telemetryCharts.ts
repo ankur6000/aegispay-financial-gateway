@@ -24,7 +24,7 @@ export class TelemetryChartsSuite {
 
   update(history: TelemetrySnapshot[], latest: TelemetrySnapshot): void {
     const labels = history.map((h) =>
-      new Date(h.timestamp).toLocaleTimeString('en-US', {
+      new Date(h.timestamp).toLocaleTimeString('en-IN', {
         hour12: false,
         minute: '2-digit',
         second: '2-digit',

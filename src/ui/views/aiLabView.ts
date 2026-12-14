@@ -1,9 +1,38 @@
+import { inferDocumentMimeType, safeFetchJson } from '../../lib/safeFetch.ts';
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function formatRichAiText(rawText: string): string {
+  const lines = rawText.split(/\r?\n/);
+  const rendered = lines
+    .filter((line) => !/^\s*\|?[\s:-]{3,}(\|[\s:-]+)*\|?\s*$/.test(line))
+    .filter((line) => !/^\s*---+\s*$/.test(line))
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '<div class="h-1.5"></div>';
+      const escaped = escapeHtml(trimmed)
+        .replace(/\*\*([^*]+)\*\*/g, '<strong class="text-slate-100 font-semibold">$1</strong>');
+      if (/^#{1,4}\s+/.test(trimmed)) {
+        const heading = escaped.replace(/^#{1,4}\s+/, '');
+        return `<div class="text-cyan-200 font-semibold mt-1.5 mb-0.5">${heading}</div>`;
+      }
+      if (/^\|.*\|$/.test(trimmed)) {
+        const cells = escaped
+          .slice(1, -1)
+          .split('|')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        return `<div class="text-slate-200 leading-relaxed">${cells.join(' — ')}</div>`;
+      }
+      return `<div class="leading-relaxed">${escaped}</div>`;
+    });
+  return rendered.join('');
 }
 
 function pcm16ToBase64(float32: Float32Array): string {
@@ -38,70 +67,70 @@ export class AiLabView {
     this.root.innerHTML = `
       <div class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-semibold tracking-wide text-slate-100">COMPLIANCE RESEARCH, LOCATION CHECK &amp; DOCUMENT TOOLS</h2>
-          <p class="text-xs text-slate-400">Regulatory Search, Merchant Location Check, Dispute Document Parser, Pattern Matching &amp; Live Speech Translation</p>
+          <h2 class="text-sm font-semibold tracking-wide text-slate-100">HELPFUL SAFETY LOOKUP &amp; DOCUMENT TOOLS</h2>
+          <p class="text-xs text-slate-400">Card Rule Search, Shop Location Check, Document Reader, Pattern Finder &amp; Live Voice Translator</p>
         </div>
-        <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">SECURE SERVER PROXY</span>
+        <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">SAFE SERVER TOOLS</span>
       </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <!-- 1. Regulatory Search -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">1. REGULATORY &amp; CARD NETWORK LOOKUP</h3>
+            <h3 class="text-xs font-semibold tracking-wide text-cyan-300">1. CARD SAFETY &amp; RULE LOOKUP</h3>
             <span class="font-mono-num text-[10px] text-slate-400">Live Web Search</span>
           </div>
           <div class="flex gap-2">
-            <input id="ai-search-input" type="text" value="Visa reason code 10.4 card-absent fraud evidence requirements PCI-DSS 4.0" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
+            <input id="ai-search-input" type="text" value="Visa card fraud dispute rules for online payments" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
             <button type="button" id="btn-ai-search" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Search</button>
           </div>
-          <div id="ai-search-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Run a live card-network rule or compliance lookup.</div>
+          <div id="ai-search-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Look up official card dispute rules or bank safety guidelines.</div>
         </section>
 
         <!-- 2. Merchant Location Verification -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-emerald-300">2. MERCHANT ADDRESS &amp; GEO-VERIFIER</h3>
-            <span class="font-mono-num text-[10px] text-slate-400">Maps Verification</span>
+            <h3 class="text-xs font-semibold tracking-wide text-emerald-300">2. SHOP ADDRESS &amp; MAP CHECKER</h3>
+            <span class="font-mono-num text-[10px] text-slate-400">Map Verification</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <input id="ai-maps-query" type="text" value="Verify fintech commercial district near Marina Bay Financial Centre" class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
             <input id="ai-maps-lat" type="number" step="0.0001" value="1.2797" aria-label="Latitude" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono-num text-slate-100" />
             <input id="ai-maps-lng" type="number" step="0.0001" value="103.8545" aria-label="Longitude" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono-num text-slate-100" />
           </div>
-          <button type="button" id="btn-ai-maps" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-semibold">Verify Terminal Location</button>
-          <div id="ai-maps-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[110px] max-h-56 overflow-y-auto whitespace-pre-wrap">Verify merchant addresses and terminal GPS coordinates.</div>
+          <button type="button" id="btn-ai-maps" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-semibold">Check Shop Location</button>
+          <div id="ai-maps-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[110px] max-h-56 overflow-y-auto whitespace-pre-wrap">Check whether a shop address and map coordinates match.</div>
         </section>
 
         <!-- 3. Evidence Document Analyzer -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-violet-300">3. DISPUTE DOCUMENT PARSER</h3>
+            <h3 class="text-xs font-semibold tracking-wide text-violet-300">3. RECEIPT &amp; DOCUMENT READER</h3>
             <span class="font-mono-num text-[10px] text-slate-400">PDF / DOCX / XLSX / CSV / TXT</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <input id="ai-doc-file" type="file" accept=".pdf,.txt,.csv,.json,.docx,.xlsx,.pptx" class="text-xs text-slate-300 max-w-full file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-violet-400/40 file:bg-violet-500/20 file:text-violet-200 file:text-xs" />
-            <button type="button" id="btn-ai-doc" class="px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Parse Document</button>
+            <button type="button" id="btn-ai-doc" class="px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Read Document</button>
           </div>
-          <div id="ai-doc-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Upload a chargeback invoice, dispute statement, or PDF log to extract key facts.</div>
+          <div id="ai-doc-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 text-xs text-slate-300 min-h-[120px] max-h-56 overflow-y-auto whitespace-pre-wrap">Upload a receipt, bank statement, or dispute PDF to pull out the key facts.</div>
         </section>
 
         <!-- 4. Similarity Matcher + Live Speech Translation -->
         <section class="aegis-panel rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold tracking-wide text-amber-300">4. PATTERN MATCHER &amp; LIVE TRANSLATOR</h3>
-            <span class="font-mono-num text-[10px] text-slate-400">Vector Match + Voice</span>
+            <h3 class="text-xs font-semibold tracking-wide text-amber-300">4. SCAM PATTERN FINDER &amp; LIVE TRANSLATOR</h3>
+            <span class="font-mono-num text-[10px] text-slate-400">Case Match + Voice</span>
           </div>
 
           <div class="flex gap-2">
-            <input id="ai-embed-query" type="text" value="Four accounts cycling $5k through currency exchange merchant on shared device" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
-            <button type="button" id="btn-ai-embed" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-semibold">Match</button>
+            <input id="ai-embed-query" type="text" value="Four accounts cycling ₹5k through currency exchange merchant on shared device" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100" />
+            <button type="button" id="btn-ai-embed" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-semibold">Find Match</button>
           </div>
-          <div id="ai-embed-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-300 max-h-32 overflow-y-auto">Rank similarity against known fraud ring patterns in the case library.</div>
+          <div id="ai-embed-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-300 max-h-32 overflow-y-auto">Compare a suspicious description against known past scam cases.</div>
 
           <div class="border-t border-slate-800 pt-2.5 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-slate-200">Live Analyst Speech Translator</span>
+              <span class="text-xs font-semibold text-slate-200">Live Voice Translator</span>
               <div class="flex items-center gap-2">
                 <select id="live-lang-select" aria-label="Target language" class="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono-num text-slate-100">
                   <option value="es">Spanish (es)</option>
@@ -112,7 +141,7 @@ export class AiLabView {
                 <button type="button" id="btn-live-translate" class="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Start Mic</button>
               </div>
             </div>
-            <div id="live-translate-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono-num text-slate-300 min-h-[54px] max-h-28 overflow-y-auto">Disconnected. Click Start Mic to translate cross-border analyst calls in real time.</div>
+            <div id="live-translate-output" class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono-num text-slate-300 min-h-[54px] max-h-28 overflow-y-auto">Disconnected. Click Start Mic to translate support calls live.</div>
           </div>
         </section>
       </div>
@@ -128,15 +157,17 @@ export class AiLabView {
   private async runSearch(): Promise<void> {
     const input = this.root.querySelector('#ai-search-input') as HTMLInputElement;
     const outEl = this.root.querySelector('#ai-search-output')!;
-    outEl.textContent = 'Querying Google Search grounding...';
+    outEl.textContent = 'Checking card safety rules...';
     try {
-      const res = await fetch('/api/ai/search', {
+      const { ok, data } = await safeFetchJson<{
+        text?: string;
+        sources?: Array<{ uri: string; title: string }>;
+      }>('/api/ai/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: input.value.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      if (!ok) {
         outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Search error')}</span>`;
         return;
       }
@@ -146,7 +177,7 @@ export class AiLabView {
             `<a href="${escapeHtml(s.uri)}" target="_blank" rel="noopener noreferrer" class="inline-block mr-2 mt-1 text-cyan-300 underline">${escapeHtml(s.title)}</a>`,
         )
         .join('');
-      outEl.innerHTML = `<div>${escapeHtml(data.text || '')}</div>${links ? `<div class="mt-2 pt-2 border-t border-slate-800">${links}</div>` : ''}`;
+      outEl.innerHTML = `<div>${formatRichAiText(data.text || '')}</div>${links ? `<div class="mt-2 pt-2 border-t border-slate-800">${links}</div>` : ''}`;
     } catch (err) {
       outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`;
     }
@@ -157,15 +188,17 @@ export class AiLabView {
     const lat = Number((this.root.querySelector('#ai-maps-lat') as HTMLInputElement).value);
     const lng = Number((this.root.querySelector('#ai-maps-lng') as HTMLInputElement).value);
     const outEl = this.root.querySelector('#ai-maps-output')!;
-    outEl.textContent = 'Verifying coordinates via Google Maps grounding...';
+    outEl.textContent = 'Checking shop address and coordinates...';
     try {
-      const res = await fetch('/api/ai/maps', {
+      const { ok, data } = await safeFetchJson<{
+        text?: string;
+        places?: Array<{ uri: string; title: string }>;
+      }>('/api/ai/maps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, lat, lng }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      if (!ok) {
         outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Maps check failed')}</span>`;
         return;
       }
@@ -176,7 +209,7 @@ export class AiLabView {
             : `<span class="inline-block mr-2 mt-1 text-emerald-300">${escapeHtml(p.title)}</span>`,
         )
         .join('');
-      outEl.innerHTML = `<div>${escapeHtml(data.text || '')}</div>${places ? `<div class="mt-2 pt-2 border-t border-slate-800">${places}</div>` : ''}`;
+      outEl.innerHTML = `<div>${formatRichAiText(data.text || '')}</div>${places ? `<div class="mt-2 pt-2 border-t border-slate-800">${places}</div>` : ''}`;
     } catch (err) {
       outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`;
     }
@@ -190,7 +223,11 @@ export class AiLabView {
       outEl.innerHTML = `<span class="text-amber-300">Select a file first (.pdf, .txt, .csv, .docx, .xlsx, .pptx).</span>`;
       return;
     }
-    outEl.textContent = `Analyzing ${file.name}...`;
+    if (file.size > 30 * 1024 * 1024) {
+      outEl.innerHTML = `<span class="text-rose-400">File is larger than 30 MB. Please choose a smaller document.</span>`;
+      return;
+    }
+    outEl.textContent = `Reading ${file.name}...`;
     try {
       const base64Data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -198,25 +235,24 @@ export class AiLabView {
           const raw = String(reader.result ?? '');
           resolve(raw.includes(',') ? raw.split(',')[1] : raw);
         };
-        reader.onerror = () => reject(reader.error);
+        reader.onerror = () => reject(reader.error ?? new Error('Unable to read selected file.'));
         reader.readAsDataURL(file);
       });
 
-      const res = await fetch('/api/ai/analyze-doc', {
+      const { ok, data } = await safeFetchJson<{ analysis?: string }>('/api/ai/analyze-doc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           base64Data,
-          mimeType: file.type || 'application/octet-stream',
+          mimeType: inferDocumentMimeType(file),
           fileName: file.name,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Document analysis failed')}</span>`;
+      if (!ok) {
+        outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Document reading failed')}</span>`;
         return;
       }
-      outEl.textContent = data.analysis || 'No findings returned.';
+      outEl.innerHTML = formatRichAiText(data.analysis || 'No findings returned.');
     } catch (err) {
       outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(err instanceof Error ? err.message : String(err))}</span>`;
     }
@@ -225,16 +261,17 @@ export class AiLabView {
   private async runEmbedMatch(): Promise<void> {
     const query = (this.root.querySelector('#ai-embed-query') as HTMLInputElement).value.trim();
     const outEl = this.root.querySelector('#ai-embed-output')!;
-    outEl.textContent = 'Computing embeddings...';
+    outEl.textContent = 'Comparing against known scam cases...';
     try {
-      const res = await fetch('/api/ai/embed-match', {
+      const { ok, data } = await safeFetchJson<{
+        matches?: Array<{ id: string; title: string; similarity: number; recommendedGate: string }>;
+      }>('/api/ai/embed-match', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Embedding match failed')}</span>`;
+      if (!ok) {
+        outEl.innerHTML = `<span class="text-rose-400">${escapeHtml(data.error || 'Pattern check failed')}</span>`;
         return;
       }
       outEl.innerHTML = (data.matches ?? [])

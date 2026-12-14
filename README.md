@@ -134,7 +134,7 @@ flowchart LR
 ### 📘 Step 5: Verify the Accounting Ledger & 50x Duplicate Retry Protection
 
 1. Click **`Accounting Ledger`** in the left navigation menu.
-2. Check the top invariant banner: **`SUM(DEBITS) === SUM(CREDITS)`** confirms every single dollar is strictly balanced across Cardholder, Merchant Settlement, Escrow Reserve, and Gateway Fee accounts, sealed by a live SHA-256 hash chain.
+2. Check the top invariant banner: **`SUM(DEBITS) === SUM(CREDITS)`** confirms every single rupee is strictly balanced across Cardholder, Merchant Settlement, Escrow Reserve, and Gateway Fee accounts, sealed by a live SHA-256 hash chain.
 3. **Test Live Posting:** Choose a cardholder (e.g., *Rohan Mehta*), a merchant (e.g., *Pinecrest Cloud Services*), enter an amount, and click **`Post Balanced Entry`**.
 4. **Test 50x Duplicate Retry Protection:** Click **`Run 50x Retry Storm`**. The system fires 50 simultaneous identical payment requests sharing the same idempotency key and proves that **exactly 1 entry is committed** while **49 duplicates are safely replayed** with zero double-charging.
 
@@ -147,7 +147,7 @@ flowchart LR
    - **Normal Global Traffic:** Steady global payment flow (~512 TPS).
    - **Duplicate Retry Storm:** Simulates mobile network timeouts and retry bursts.
    - **Collusion Fraud Ring:** Injects a circular wash-trading ring across linked accounts and highlights crimson pulsing nodes.
-   - **Threshold-Splitting Smurfing:** Simulates rapid split payments ($790–$950) designed to evade static $1,000 rules, caught immediately by the sequence model.
+   - **Threshold-Splitting Smurfing:** Simulates rapid split payments (₹790–₹950) designed to evade static ₹1,000 rules, caught immediately by the sequence model.
    - **Card-Testing Burst:** Simulates rapid micro-charges and impossible travel velocity.
    - **Shard Replica Failover:** Takes database shard `shard-pg-03` offline and demonstrates live consistent-hash traffic rerouting.
 
@@ -188,17 +188,17 @@ flowchart LR
 ### 🧩 Step 9: Build & Backtest a Custom Policy in Rule Builder
 
 1. Click **`Rule Builder`** in the left menu.
-2. Type a plain-English risk rule (or click one of the ready-made examples, such as *Hold funds if amount >= $1,500 on currency exchange merchants with velocity >= 5*).
+2. Type a plain-English risk rule (or click one of the ready-made examples, such as *Hold funds if amount >= ₹1,500 on currency exchange merchants with velocity >= 5*).
 3. Click **`Compile Locally (Instant)`** (or **`Compile Smart Policy`** when an API key is configured).
-4. Review the automatic **5,000-Transaction Historical Backtest** showing exact **Caught Fraud ($)**, **False Positive Rate (%)**, **Precision**, and **Recall**.
+4. Review the automatic **5,000-Transaction Historical Backtest** showing exact **Caught Fraud (₹)**, **False Positive Rate (%)**, **Precision**, and **Recall**.
 5. Toggle **`Publish Live`** to enforce your new rule on the real-time payment stream immediately.
 
 #### ⚙️ Policy Rule Compilation & Backtesting Flowchart
 
 ```mermaid
 flowchart LR
-    TXT["📝 Plain-English Policy<br/>e.g. Hold >= $1,500 if velocity >= 5"] --> PARSE["⚙️ Policy Compiler<br/>Converts Text to Structured JSON Rules"]
-    PARSE --> BT["📚 5,000-Event Historical Replay<br/>Computes Fraud Caught $ & False Positive %"]
+    TXT["📝 Plain-English Policy<br/>e.g. Hold >= ₹1,500 if velocity >= 5"] --> PARSE["⚙️ Policy Compiler<br/>Converts Text to Structured JSON Rules"]
+    PARSE --> BT["📚 5,000-Event Historical Replay<br/>Computes Fraud Caught ₹ & False Positive %"]
     BT --> REV{"📊 Impact Acceptable?"}
     REV -- "Adjust Thresholds" --> TXT
     REV -- "Click Publish Live" --> LIVE["⚡ Enforced on Live Stream<br/>+ Live Hit Counter Updated"]
@@ -224,9 +224,9 @@ flowchart LR
 
 ### ✅ Step 12: Run Automated Tests & Sign Out
 
-- **Run All Automated Unit Tests (21 Tests):**
+- **Run All Automated Unit Tests:**
   ```bash
-  npx tsx --test src/engine/engine.test.ts src/engine/ruleEngine.test.ts src/ui/graphPhysics.test.ts src/engine/deepMlEngine.test.ts
+  npx tsx --test src/engine/engine.test.ts src/engine/ruleEngine.test.ts src/ui/graphPhysics.test.ts src/engine/deepMlEngine.test.ts src/engine/protocolExtensions.test.ts src/engine/frontierMath.test.ts
   ```
 - **Type-Check & Production Build:**
   ```bash
@@ -271,6 +271,7 @@ flowchart LR
 18. [🌌 Volume II: Inductive GraphSAGE 2-Hop Latent Embedding Manifold & Contextual Bandit (LinUCB) Dynamic Friction Optimizer](#-volume-ii-inductive-graphsage-2-hop-latent-embedding-manifold--contextual-bandit-linucb-dynamic-friction-optimizer)
 19. [🖱️ Volume III: Live Behavioral Biometrics Bot Lab & MLOps Concept Drift (PSI) + Shadow Champion–Challenger Governance](#️-volume-iii-live-behavioral-biometrics-bot-lab--mlops-concept-drift-psi--shadow-champion-challenger-governance)
 20. [🖥️ Volume IV: Unified Dual 2D/3D Spatial Architecture, Official GPU/CPU Monitor, Adversarial Smurfing Runbooks & v3.0 Complete Properties Reference](#️-volume-iv-unified-dual-2d3d-spatial-architecture-official-gpucpu-monitor-adversarial-smurfing-runbooks--v30-complete-properties-reference)
+21. [🛡️ Volume V: 3D Hacker Defense Simulation, Rupee (₹) Standardization & Frontier Quantum/Math Lab (v4.0)](#️-volume-v-3d-hacker-defense-simulation-rupee--standardization--frontier-quantummath-lab-v40)
 
 ---
 
@@ -285,9 +286,9 @@ Modern payment infrastructure sits at the intersection of two unforgiving constr
 Financial institutions, acquiring banks, payment facilitators (PayFacs), and high-volume digital marketplaces encounter five chronic operational failure modes that legacy architectures cannot solve cleanly:
 
 1. **Duplicate Debits During Edge Timeouts & Mobile Retries:** When cellular links drop or upstream API gateways return `504 Gateway Timeout` after the database has already committed a charge, client SDKs aggressively retry the exact same payment payload. Without an atomic, key-scoped idempotency state machine backed by both an in-memory lock (`SETNX`) and a relational unique constraint, a single customer intent results in multiple debits, catastrophic trust erosion, and regulatory fines under Reg E and PSD2.
-2. **Silent Ledger Drift & Undetected Post-Commit Tampering:** Single-entry balance mutation (`UPDATE accounts SET balance = balance - $100`) destroys audit lineage and invites race-condition lost updates. Even double-entry ledgers remain vulnerable to privileged insider tampering unless every committed journal entry is cryptographically linked to its predecessor via a verifiable SHA-256 hash chain whose Merkle root is continuously audited.
+2. **Silent Ledger Drift & Undetected Post-Commit Tampering:** Single-entry balance mutation (`UPDATE accounts SET balance = balance - ₹100`) destroys audit lineage and invites race-condition lost updates. Even double-entry ledgers remain vulnerable to privileged insider tampering unless every committed journal entry is cryptographically linked to its predecessor via a verifiable SHA-256 hash chain whose Merkle root is continuously audited.
 3. **Graph-Blind Rule Engines Missing Collusion Rings:** Point-in-time ML models evaluate each transaction row in isolation (`amount`, `mcc`, `country`). Sophisticated synthetic-identity rings deliberately keep every individual transaction below velocity thresholds while cycling funds across 3–6 shell accounts sharing a single device fingerprint or `/24` residential proxy subnet. Only real-time directed graph cycle detection (`Tarjan SCC`) and multi-hop risk diffusion (`Personalized PageRank`) expose these rings before payout settlement.
-4. **Slow Policy Iteration & Blind Rule Deployment:** When fraud analysts observe a novel card-testing or crypto-liquidation attack vector, writing, peer-reviewing, staging, and deploying hardcoded Python/Java fraud rules typically requires 24 to 72 hours. Worse, deploying an un-backtested rule often triggers a spike in false positives that blocks legitimate VIP customers and destroys checkout conversion. AegisPay's **Rule Builder** collapses this loop to under three seconds: plain-English policy -> structured JSON AST -> instant 5,000-event historical impact simulation (`Caught Fraud $` vs. `False Positive %`) -> zero-downtime hot-publish.
+4. **Slow Policy Iteration & Blind Rule Deployment:** When fraud analysts observe a novel card-testing or crypto-liquidation attack vector, writing, peer-reviewing, staging, and deploying hardcoded Python/Java fraud rules typically requires 24 to 72 hours. Worse, deploying an un-backtested rule often triggers a spike in false positives that blocks legitimate VIP customers and destroys checkout conversion. AegisPay's **Rule Builder** collapses this loop to under three seconds: plain-English policy -> structured JSON AST -> instant 5,000-event historical impact simulation (`Caught Fraud ₹` vs. `False Positive %`) -> zero-downtime hot-publish.
 5. **Unbounded LLM Hallucinations in Financial Disputes:** Giving a raw Large Language Model direct write access to settle funds or dismiss chargebacks violates institutional risk governance. AegisPay enforces **Bounded Autonomy**: Gemini agents perform parallel forensic evidence gathering, multimodal receipt cross-verification, semantic pattern retrieval, and structured drafting, while a **deterministic, pure-code Settlement Arbitrator** enforces hard cryptographic and policy gates (`AUTO_SETTLE`, `TRIGGER_3DS_CHALLENGE`, `DETERMINISTIC_ESCROW_HOLD`, `ESCALATE_TO_HUMAN_ANALYST`) with full Human-in-the-Loop (HITL) override auditability.
 
 ### ✨ Platform Capabilities Matrix
@@ -296,7 +297,7 @@ Financial institutions, acquiring banks, payment facilitators (PayFacs), and hig
 | :--- | :--- | :--- | :--- |
 | **Cyber-Financial Payment Network** | Canvas2D High-DPI + Offscreen Cached Glow Sprites + Force-Directed Physics + Tarjan SCC + PageRank + Louvain | `Payment Network` stage + Right Forensic Inspector | 60 FPS, Zoom-Adaptive LoD labels, `68px` top safe-zone, curved Bezier edges & live money-flow particles |
 | **ACID Double-Entry Merkle Ledger** | Balanced Debit/Credit Postings + Optimistic Row Versioning + SHA-256 Chained Entries + Cloud SQL PostgreSQL (`Drizzle ORM`) | `Accounting Ledger` view + Top Ticker Merkle Badge | `SUM(DEBITS) === SUM(CREDITS)` invariant + 64-char SHA-256 Merkle chain verification + 50x Retry Storm proof |
-| **Rule Builder** | Gemini `responseSchema` Structured AST Compiler + Deterministic Symbolic Compiler + 5,000-Event Historical Backtester | `Rule Builder` view + Live Stream Enforcement | Exact `Caught Fraud ($)`, `False Positive %`, `Precision`, `Recall` + hot-publish toggle with live hit counter |
+| **Rule Builder** | Gemini `responseSchema` Structured AST Compiler + Deterministic Symbolic Compiler + 5,000-Event Historical Backtester | `Rule Builder` view + Live Stream Enforcement | Exact `Caught Fraud (₹)`, `False Positive %`, `Precision`, `Recall` + hot-publish toggle with live hit counter |
 | **Real-Time ML & Counterfactual Engine** | Isolation Forest + XGBoost Log-Odds Ensemble + Additive SHAP + Interactive Counterfactual Boundary Solver | Right Inspector (`Forensics & What-If`) | 60 FPS slider recomputation computing exact feature delta required to flip `AUTO_SETTLE` / `3DS` / `HOLD` |
 | **Multimodal Dispute Forensics** | Gemini Multimodal Vision (`PNG`/`JPG`/`PDF`) + `responseSchema` Structured Audit + Synthetic Tampered Receipt Generator | `Dispute Desk` (top Forensics module) | Cross-checks receipt line items, tax math, timestamp drift, and terminal geo against Snowflake ledger records |
 | **War-Room Agentic Co-Pilot** | Gemini Function Calling (`5` wired tools) + Deterministic Local Tool Orchestrator + Web Speech Voice Input | Right Inspector (`Command Assistant` tab) | Directly controls graph isolation, SCC sweeps, chaos scenarios, rule compilation, and ledger escrow holds |
@@ -540,7 +541,7 @@ flowchart TD
 
 A **Strongly Connected Component (SCC)** in a directed payment graph $G = (V, E)$ is a maximal subset of vertices $C \subseteq V$ such that for every ordered pair $(u, v) \in C \times C$, there exists both a directed path $u \rightsquigarrow v$ and a directed path $v \rightsquigarrow u$. In legitimate retail commerce, payment edges form a nearly acyclic bipartite flow from `Cardholder -> Merchant` (or `Cardholder -> Merchant -> Acquirer`). When funds cycle back from a merchant payout into another cardholder within the same syndicate—for instance:
 
-$$\text{CH-0001} \xrightarrow{\$4,850} \text{M-VORTEX-FX} \xrightarrow{\$4,850} \text{CH-0002} \xrightarrow{\$4,850} \text{M-VELO-EX} \xrightarrow{\$4,850} \text{CH-0003} \xrightarrow{\$4,850} \text{CH-0001}$$
+$$\text{CH-0001} \xrightarrow{\text{₹}4,850} \text{M-VORTEX-FX} \xrightarrow{\text{₹}4,850} \text{CH-0002} \xrightarrow{\text{₹}4,850} \text{M-VELO-EX} \xrightarrow{\text{₹}4,850} \text{CH-0003} \xrightarrow{\text{₹}4,850} \text{CH-0001}$$
 
 that circular cash-out / wash-trading ring forms a non-trivial SCC with $|C| \ge 3$ (or $|C| = 2$ with reciprocal high-value settlement loops).
 
@@ -634,7 +635,7 @@ flowchart LR
 
 ### 🌲 1. Unsupervised Isolation Forest Anomaly Scoring
 
-An **Isolation Forest** isolates anomalous transactions by recursively partitioning feature space using random axis-aligned cuts. Normal transactions cluster densely and require many cuts (long tree path length $h(x)$) to isolate, whereas extreme outliers (e.g., an abrupt $7,200 cross-border digital-asset transfer at `4,800 km/h`) separate near the root (short path length).
+An **Isolation Forest** isolates anomalous transactions by recursively partitioning feature space using random axis-aligned cuts. Normal transactions cluster densely and require many cuts (long tree path length $h(x)$) to isolate, whereas extreme outliers (e.g., an abrupt ₹7,200 cross-border digital-asset transfer at `4,800 km/h`) separate near the root (short path length).
 
 Given expected average path length $c(n)$ for a sub-sample of size $n$:
 
@@ -671,7 +672,7 @@ The supervised gradient-boosted tree score computes calibrated log-odds $z(x) = 
 | `deviceVelocity1h` | Authorizations per Device in Rolling 1h Window | Exposes credential stuffing & automated bot checkout |
 | `sharedDevicesCount` | Distinct Cardholder Accounts on Same Device FP | Primary synthetic-identity & mule-farm fingerprint |
 | `mccRiskPrior` | Merchant Category Code Chargeback Prior (`0.0–1.0`) | Elevated for crypto OTC (`6051`), wire transfers (`4829`), luxury resellers |
-| `cardTestingBurstScore` | Sub-$2.50 BIN Probing Burst Intensity | Differentiates card-testing bots from benign micro-payments |
+| `cardTestingBurstScore` | Sub-₹2.50 BIN Probing Burst Intensity | Differentiates card-testing bots from benign micro-payments |
 | `amountUsd` | Log-Scaled Authorization Value | Separates high-loss bust-out cashouts from routine spend |
 
 By the **SHAP (SHapley Additive exPlanations) Local Accuracy Axiom**, the sum of individual feature attributions $\phi_k(x)$ relative to the population baseline $\phi_0 = E[f(X)]$ reconstructs the exact model output:
@@ -730,7 +731,7 @@ NTP leap-second adjustments or VM live migrations can cause wall-clock regressio
 
 ### 🚦 2. Hybrid Token Bucket + Sliding Window Log Rate Limiter (`/src/engine/rateLimiter.ts`)
 
-Card-testing bots routinely probe stolen BIN ranges with rapid bursts of `$1.00–$1.99` authorizations. A fixed-window counter (`60 req / min`) suffers from the **boundary burst vulnerability**: an attacker can fire `60` requests at `00:59.9` and another `60` requests at `01:00.1`, pushing `120` requests through in `200ms`. Conversely, a pure Token Bucket allows large instant spikes if burst capacity is configured too generously, while a pure Sliding Window Log alone lacks smooth token refill pacing.
+Card-testing bots routinely probe stolen BIN ranges with rapid bursts of `₹1.00–₹1.99` authorizations. A fixed-window counter (`60 req / min`) suffers from the **boundary burst vulnerability**: an attacker can fire `60` requests at `00:59.9` and another `60` requests at `01:00.1`, pushing `120` requests through in `200ms`. Conversely, a pure Token Bucket allows large instant spikes if burst capacity is configured too generously, while a pure Sliding Window Log alone lacks smooth token refill pacing.
 
 AegisPay combines **both** algorithms into a single atomic two-stage guard per `(cardholderId, ipSubnet)` identity:
 
@@ -790,15 +791,15 @@ All monetary figures are stored strictly as **64-bit integer minor units (`amoun
 
 #### Double-Entry Posting Matrix
 
-- **Standard Settlement (`SETTLED` / `CHALLENGE_3DS` of `$100.00`):**
-  - `DEBIT` `1000-CASH-CLEARING`: `10,000 cents` (`$100.00`)
-  - `CREDIT` `2000-MERCHANT-PAYABLE`: `9,800 cents` (`$98.00`)
-  - `CREDIT` `4000-GATEWAY-FEE`: `200 cents` (`$2.00`)
+- **Standard Settlement (`SETTLED` / `CHALLENGE_3DS` of `₹100.00`):**
+  - `DEBIT` `1000-CASH-CLEARING`: `10,000 cents` (`₹100.00`)
+  - `CREDIT` `2000-MERCHANT-PAYABLE`: `9,800 cents` (`₹98.00`)
+  - `CREDIT` `4000-GATEWAY-FEE`: `200 cents` (`₹2.00`)
   - **Check:** `DEBIT 10,000 === CREDIT (9,800 + 200)` -> **BALANCED**
-- **Risk Quarantine (`ESCROW_HOLD` of `$4,850.00`):**
-  - `DEBIT` `1000-CASH-CLEARING`: `485,000 cents` (`$4,850.00`)
-  - `CREDIT` `2100-ESCROW-HOLD`: `485,000 cents` (`$4,850.00`)
-  - **Check:** `DEBIT 485,000 === CREDIT 485,000` -> **BALANCED** (Merchant receives `$0.00` until HITL or dispute arbitration releases escrow).
+- **Risk Quarantine (`ESCROW_HOLD` of `₹4,850.00`):**
+  - `DEBIT` `1000-CASH-CLEARING`: `485,000 cents` (`₹4,850.00`)
+  - `CREDIT` `2100-ESCROW-HOLD`: `485,000 cents` (`₹4,850.00`)
+  - **Check:** `DEBIT 485,000 === CREDIT 485,000` -> **BALANCED** (Merchant receives `₹0.00` until HITL or dispute arbitration releases escrow).
 
 #### Optimistic Concurrency Control & Row Versioning
 Every account maintains a monotonically increasing `version` integer (`v1, v2, v3, ...`). In PostgreSQL `SERIALIZABLE` transactions, accounts are updated in deterministic canonical `accountCode` order (`SELECT ... FOR UPDATE` / `WHERE id = $1 AND version = $2`) to prevent deadlocks and lost updates under heavy concurrent writes to hot merchant accounts.
@@ -840,30 +841,30 @@ Network retries are unavoidable in distributed payments. AegisPay enforces stric
 | **Key Reuse With Mutated Payload** | Present (`COMMITTED`) | **Mismatch** | `409 Conflict` | Rejected immediately to block parameter tampering |
 
 #### Proving Idempotency Live: "Fire Duplicate Retry Storm (50 Concurrent)"
-In the **Accounting Ledger** tab (and via `POST /api/payments/retry-storm`), operators can click **"Fire Duplicate Retry Storm (50 Concurrent)"** to hammer the ledger with **50 simultaneous requests** carrying an identical `Idempotency-Key` (`storm-setnx-...`) and a `$425.00` charge:
-- **Request #1** acquires the atomic key lock, posts a single balanced `$425.00` double-entry debit/credit, advances the SHA-256 Merkle chain by exactly 1 entry, and returns `HTTP 201`.
+In the **Accounting Ledger** tab (and via `POST /api/payments/retry-storm`), operators can click **"Fire Duplicate Retry Storm (50 Concurrent)"** to hammer the ledger with **50 simultaneous requests** carrying an identical `Idempotency-Key` (`storm-setnx-...`) and a `₹425.00` charge:
+- **Request #1** acquires the atomic key lock, posts a single balanced `₹425.00` double-entry debit/credit, advances the SHA-256 Merkle chain by exactly 1 entry, and returns `HTTP 201`.
 - **Requests #2 through #50** hit the cached key record, emit **0** additional ledger rows, and return `HTTP 200` (`X-Idempotent-Replay: true`).
-- **Live Proof Telemetry:** `50 Concurrent Requests -> 1 Committed (HTTP 201) + 49 Redis SETNX Replays (HTTP 200) • Debit Delta: $425.00 • SUM(DEBITS) === SUM(CREDITS) • Merkle Root Verified`.
+- **Live Proof Telemetry:** `50 Concurrent Requests -> 1 Committed (HTTP 201) + 49 Redis SETNX Replays (HTTP 200) • Debit Delta: ₹425.00 • SUM(DEBITS) === SUM(CREDITS) • Merkle Root Verified`.
 
 
 ---
 
 ## 🧩 Rule Builder & 5,000-Event Historical Backtester
 
-One of the hardest problems in institutional fraud engineering is the **"policy latency gap"**: threat intelligence teams observe a new attack signature in real time (e.g., *"bursts of >= 5 transactions/hour over $2,000 on crypto MCCs from shared devices"*), yet turning that human insight into safe, regression-tested production code traditionally requires writing custom logic, waiting for CI/CD, and risking severe false-positive collateral damage to legitimate cardholders.
+One of the hardest problems in institutional fraud engineering is the **"policy latency gap"**: threat intelligence teams observe a new attack signature in real time (e.g., *"bursts of >= 5 transactions/hour over ₹2,000 on crypto MCCs from shared devices"*), yet turning that human insight into safe, regression-tested production code traditionally requires writing custom logic, waiting for CI/CD, and risking severe false-positive collateral damage to legitimate cardholders.
 
 **AegisPay** bridges neural language understanding and deterministic symbolic execution inside the **Rule Builder** (`/src/engine/ruleEngine.ts` + `/src/ui/views/ruleStudioView.ts`).
 
 ```mermaid
 flowchart LR
-    NL["🗣️ Plain-English Risk Policy<br/>'Escrow hold >= $2,000 on crypto MCC<br/>with device velocity >= 5 tx/hr'"]
+    NL["🗣️ Plain-English Risk Policy<br/>'Escrow hold >= ₹2,000 on crypto MCC<br/>with device velocity >= 5 tx/hr'"]
     NL --> COMP{"🧠 Dual-Mode Compiler"}
     COMP -- "POST /api/ai/compile-rule" --> GEM["✨ Gemini Structured Output<br/>(@google/genai responseSchema)"]
     COMP -- "POST /api/rules/compile-local" --> SYM["⚙️ Deterministic Symbolic Parser<br/>Regex + Domain Grammar"]
     GEM --> AST["📐 Strictly Validated JSON AST<br/>combinator + conditions[] + action"]
     SYM --> AST
     AST --> BT["📊 5,000-Event Historical Backtester<br/>Deterministic Corpus Evaluation (< 4ms)"]
-    BT --> KPI["📈 Impact Telemetry<br/>Caught Fraud ($) | False Positive (%)<br/>Precision (%) | Recall (%)"]
+    BT --> KPI["📈 Impact Telemetry<br/>Caught Fraud (₹) | False Positive (%)<br/>Precision (%) | Recall (%)"]
     KPI --> PUB{"🚀 Hot-Publish Toggle<br/>POST /api/rules/:id/publish"}
     PUB -- "Published = true" --> LIVE["⚡ Live Authorization Stream<br/>Zero-Downtime AST Enforcement + Live Hit Counter"]
 ```
@@ -900,7 +901,7 @@ When compiling via `POST /api/ai/compile-rule`, the backend invokes `compilePoli
 
 Immediately upon compilation—before a single live customer transaction is touched—AegisPay evaluates the AST against a deterministic **5,000-event archived payment corpus** (`generateHistoricalDataset(5000)`, ~6.8% labeled fraud prevalence spanning 6 MCC categories and 6 global geo hubs) and computes four institutional governance metrics:
 
-1. **Caught Fraud Volume ($):** $\sum_{i \in \text{TP}} \text{amountUsd}_i$ — exact dollar loss prevented across the historical archive.
+1. **Caught Fraud Volume (₹):** $\sum_{i \in \text{TP}} \text{amountUsd}_i$ — exact rupee loss prevented across the historical archive.
 2. **False Positive Impact (%):** $\frac{\text{FP}}{\text{FP} + \text{TN}} \times 100\%$ — percentage of legitimate cardholders inconvenienced by step-up auth or escrow hold.
 3. **Precision (%):** $\frac{\text{TP}}{\text{TP} + \text{FP}} \times 100\%$ — signal-to-noise purity of triggered alerts.
 4. **Fraud Recall (%):** $\frac{\text{TP}}{\text{TP} + \text{FN}} \times 100\%$ — percentage of total historical fraud volume captured by this rule.
@@ -928,7 +929,7 @@ Fraudsters routinely submit doctored PDF invoices or photoshopped merchant recei
 flowchart TD
     UPLOAD["📄 Drag-and-Drop Receipt (PNG / JPG / PDF)<br/>or One-Click Sample Tampered PNG Generator"]
     UPLOAD --> INLINE["🖼️ Base64 Inline Media Payload"]
-    LEDGER["📒 Authoritative Accounting Ledger Record<br/>Snowflake ID, Merchant, Amount USD, Geo, UTC Epoch"]
+    LEDGER["📒 Authoritative Accounting Ledger Record<br/>Snowflake ID, Merchant, Amount INR, Geo, UTC Epoch"]
     INLINE --> AUDIT{"🔍 Forensic Auditor"}
     LEDGER --> AUDIT
     AUDIT -- "POST /api/ai/dispute-forensics" --> GEMV["✨ Gemini Multimodal Vision<br/>responseSchema JSON Extraction"]
@@ -940,7 +941,7 @@ flowchart TD
 
 #### Operational Workflow in the Dispute Desk (`warRoomView.ts`)
 1. **Upload or Generate Evidence:** Analysts can drag-and-drop any real `PNG`, `JPG`, or `PDF` receipt/invoice—or click **"Generate & Inspect Sample Tampered Receipt (PNG)"**, which synthesizes a realistic high-contrast merchant receipt image on an offscreen `<canvas>` containing three deliberate forensic anomalies:
-   - An altered grand total `+$412.50` above the authoritative Accounting Ledger debit,
+   - An altered grand total `+₹412.50` above the authoritative Accounting Ledger debit,
    - A `19-hour` timestamp drift away from the transaction's 64-bit Snowflake authorization epoch,
    - A conflicting offshore terminal location (`Zurich, CH Terminal #88`) versus the gateway origin geo (`SG`).
 2. **Structured Forensic Extraction (`responseSchema`):** `analyzeDisputeReceiptWithGemini()` sends the inline image/PDF alongside the authoritative Accounting Ledger telemetry context and enforces a strict JSON schema returning `merchantName`, `extractedTotalUsd`, `taxTotalUsd`, `receiptTimestamp`, `receiptLocation`, `lineItems[]`, `discrepancies[]` (each tagged `LOW | MEDIUM | HIGH | CRITICAL`), `tamperingVerdict`, `confidence`, and `rebuttalSummary`.
@@ -989,7 +990,7 @@ Analysts can drive all 5 tools via **Ask Gemini** (`POST /api/ai/copilot`), **Ru
 During fast-moving financial incidents (such as a 1,400 TPS card-testing burst or a mid-minute shard failover), live streaming charts scroll past critical anomaly windows within seconds. AegisPay maintains a rolling **40-frame historical snapshot ring buffer (`TimeTravelFrame[]`)** inside `AegisStreamEngine`, capturing on every simulation tick:
 - Monotonic frame index & exact UTC epoch timestamp,
 - Active chaos scenario label,
-- Live TPS, p99 Latency (`ms`), Cache Hit Rate (`%`), and Prevented Fraud Volume (`$`),
+- Live TPS, p99 Latency (`ms`), Cache Hit Rate (`%`), and Prevented Fraud Volume (`₹`),
 - Authoritative `payments.authorized` **Kafka Offset**,
 - Exact **SHA-256 Merkle Root Hash** at that moment in ledger history,
 - Cumulative Accounting Ledger `totalDebitsCents` and `totalCreditsCents`,
@@ -1032,7 +1033,7 @@ CREATE TABLE ledger_accounts (
     account_code    TEXT        NOT NULL,
     account_name    TEXT        NOT NULL,
     account_type    TEXT        NOT NULL CHECK (account_type IN ('ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE')),
-    currency        CHAR(3)     NOT NULL DEFAULT 'USD',
+    currency        CHAR(3)     NOT NULL DEFAULT 'INR',
     balance_cents   BIGINT      NOT NULL DEFAULT 0,
     version         BIGINT      NOT NULL DEFAULT 1,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -1266,7 +1267,7 @@ class AuthorizePaymentRequest(BaseModel):
     cardholder_id: str = Field(..., pattern=r"^CH-\d{4,}$")
     merchant_id: str = Field(..., min_length=3, max_length=64)
     amount_cents: int = Field(..., ge=100, le=50_000_000)
-    currency: Literal["USD", "EUR", "SGD", "GBP", "JPY"] = "USD"
+    currency: Literal["INR", "EUR", "SGD", "GBP", "JPY"] = "INR"
     device_id: str = "DEV-003"
     ip_subnet: str = "IP-104.22.0/24"
     country: str = "SG"
@@ -1532,7 +1533,7 @@ AegisPay ships with an interactive **Chaos & Load Simulator** drawer (`Stress Te
 | `NORMAL_TRAFFIC` | **Normal Global Traffic** | ~512 TPS balanced global card authorizations across 6 shards and 6 geo hubs | `p99 ≈ 31.8ms`, Error Rate `0.14%`, Redis Cache Hit `96.4%`, `SUM(DEBITS) === SUM(CREDITS)`, Merkle Chain Verified |
 | `DUPLICATE_RETRY_STORM` | **Duplicate Retry Storm** | Aggressive network timeout retries replaying identical `Idempotency-Key` headers (plus 50-concurrent button in Accounting Ledger) | `HTTP 200` + `X-Idempotent-Replay: true`, Cache Hit spikes > `82–98%`, **0** duplicate debits, single Merkle entry added |
 | `COLLUSION_FRAUD_RING` | **Synthetic Identity Bust-Out Ring** | Injects circular high-ticket wash-trading loop (`CH-0004 -> M-NEXUS-LUX -> CH-0005 -> CH-0004`) sharing device/IP infrastructure | Tarjan SCC detects new cycle immediately, acoustic alert fires, edges glow crimson with flow particles, auto-triggers `ESCROW_HOLD` + 5-node War Room Dossier |
-| `CARD_TESTING_BURST` | **Geo-Impossible Card-Testing Burst** | Surges to ~1,420 TPS of sub-$2.50 BIN probes jumping 6,800 km in 12 minutes | Hybrid Token Bucket + Sliding Window throttles abusive keys (`HTTP 429`), ML geo-velocity SHAP bar spikes crimson, `BLOCKED` / `CHALLENGE_3DS` enforced |
+| `CARD_TESTING_BURST` | **Geo-Impossible Card-Testing Burst** | Surges to ~1,420 TPS of sub-₹2.50 BIN probes jumping 6,800 km in 12 minutes | Hybrid Token Bucket + Sliding Window throttles abusive keys (`HTTP 429`), ML geo-velocity SHAP bar spikes crimson, `BLOCKED` / `CHALLENGE_3DS` enforced |
 | `POSTGRES_REPLICA_FAILOVER` | **Shard Replica Failover** | Marks `shard-pg-03` unhealthy on the 6-node FNV-1a Consistent Hash Ring | Ring automatically skips `shard-pg-03`'s 120 virtual nodes and distributes displaced keys evenly across the 5 healthy shards; emits `dlq.retries` alert; 3D XR Tower #3 enters failover state |
 
 ### 🚒 2. Production SRE Incident Runbooks
@@ -1881,7 +1882,7 @@ When AegisPay's **Bounded-Autonomy War Room** and **Multimodal Receipt Forensics
 | **`VISA-10.1`** | Visa | EMV Liability Shift Counterfeit / Altered Terminal Receipt | Multimodal Vision receipt audit detecting `AMOUNT_LEDGER_MISMATCH`, `TIMESTAMP_DRIFT`, or `GEO_TERMINAL_MISMATCH` | Side-by-side Gemini structured discrepancy JSON, original Snowflake UTC authorization log, merchant signed settlement receipt | `DETERMINISTIC_ESCROW_HOLD` |
 | **`VISA-13.1`** | Visa | Merchandise / Services Not Received | Clean graph & ML profile (`R < 0.45`) with missing delivery confirmation or delayed fulfillment | Signed carrier delivery telemetry, multimodal invoice line-item match, cardholder account login & IP continuity proof | `ESCALATE_TO_HUMAN_ANALYST` |
 | **`MC-4853`** | Mastercard | Cardholder Dispute — Defective / Not as Described | High-risk MCC prior (`6051` / `5944`) combined with receipt line-item tampering or altered tax totals | Extracted multimodal line items vs. merchant catalog SKU, customer support correspondence digest, signed terms acceptance | `ESCALATE_TO_HUMAN_ANALYST` |
-| **`PCI-11.6`** | PCI-DSS / Internal | Automated Sub-$2.50 BIN Card-Testing Burst | Hybrid Token Bucket + Sliding Window `HTTP 429` rejections, `deviceVelocity1h >= 12`, `cardTestingBurstScore > 0.85` | Rate-limiter sliding-window timestamp log, blocked IP `/24` CIDR telemetry, automated BIN velocity histogram | `BLOCKED` (Edge Drop) |
+| **`PCI-11.6`** | PCI-DSS / Internal | Automated Sub-₹2.50 BIN Card-Testing Burst | Hybrid Token Bucket + Sliding Window `HTTP 429` rejections, `deviceVelocity1h >= 12`, `cardTestingBurstScore > 0.85` | Rate-limiter sliding-window timestamp log, blocked IP `/24` CIDR telemetry, automated BIN velocity histogram | `BLOCKED` (Edge Drop) |
 | **`AEGIS-SLA-02`** | Internal Governance | Duplicate Retry Storm / Network Timeout Dispute | Identical `Idempotency-Key` replayed `2..50x` with matching SHA-256 payload digest | Redis `X-Idempotent-Replay: true` audit trail + PostgreSQL `UNIQUE(owner_uid, idempotency_key)` single-debit proof + Merkle Root | `AUTO_SETTLE` (Single Debit Verified) |
 
 ---
@@ -2056,7 +2057,7 @@ Every server log line conforms to structured NDJSON ingestible by Google Cloud L
   "shardNode": "shard-pg-02",
   "status": "SETTLED",
   "amountCents": 24900,
-  "currency": "USD",
+  "currency": "INR",
   "idempotentReplay": false,
   "ensembleRiskScore": 0.164,
   "merkleRootPrefix": "9f86d081884c7d65",
@@ -2237,7 +2238,7 @@ To experience every v2.0 engineering milestone in under 3 minutes after launchin
 
 1. **Explore the 60 FPS Cyber-Financial Payment Network:** Hover any entity to trigger the `12%` opacity spotlight & floating glassmorphic tooltip, click `SCC Rings Only` to isolate pulsing Crimson wash-trading loops with animated money-flow particles, and zoom past `1.8x` to see Zoom-Adaptive LoD pill labels unlock cleanly.
 2. **Test Counterfactual "What-If" Sliders & 5-Tool Co-Pilot:** In the Right Inspector, drag the **Device Velocity**, **Geo-Travel Distance**, **MCC Risk**, and **Amount** sliders to watch the live ML score and exact flip boundary update at 60 FPS. Switch to the **Command Assistant** tab and click **`Isolate CH-0001`** or **`Run SCC Detection`** to watch agentic tool calls directly pilot the live UI.
-3. **Compile & Backtest a Neuro-Symbolic Policy:** Open **Rule Builder**, select a preset (or type your own plain-English fraud policy), click **Compile with Gemini** or **Compile Locally (Fast)**, inspect the JSON AST + 5,000-event backtest (`Caught Fraud $`, `False Positive %`, `Precision`, `Recall`), and toggle **Publish to Live** to watch live stream hits increment.
+3. **Compile & Backtest a Neuro-Symbolic Policy:** Open **Rule Builder**, select a preset (or type your own plain-English fraud policy), click **Compile with Gemini** or **Compile Locally (Fast)**, inspect the JSON AST + 5,000-event backtest (`Caught Fraud ₹`, `False Positive %`, `Precision`, `Recall`), and toggle **Publish to Live** to watch live stream hits increment.
 4. **Prove Zero Double-Debits & SHA-256 Merkle Integrity:** Open **Accounting Ledger**, verify `ACID INVARIANT: BALANCED` + `SHA-256 MERKLE: VERIFIED`, and click **Fire Duplicate Retry Storm (50 Concurrent)** to confirm `1` committed `HTTP 201` debit + `49` cached `HTTP 200` replays with zero double-debits.
 5. **Audit a Tampered Receipt Multimodally:** Open **Dispute Desk** and click **Generate & Inspect Sample Tampered Receipt (PNG)** to render a synthetic tampered receipt, cross-check its altered total/timestamp/location against the Accounting Ledger, and inspect the structured discrepancy cards and chargeback rebuttal summary.
 6. **Time-Travel Historical Replay & 3D Shard Map:** Drag the **Bottom Time-Travel Scrub Bar** backward to inspect historical Kafka offsets and Merkle roots in `REPLAY` mode, then switch to **3D Shard Map** to inspect the live XR Blocks Vault Core and 6 consistent-hashing shard towers.
@@ -2254,7 +2255,7 @@ Operating real-time machine learning and neuro-symbolic risk engines inside regu
 | SR 11-7 Pillar | Institutional Requirement | AegisPay Architectural Enforcement |
 | :--- | :--- | :--- |
 | **Conceptual Soundness** | Document theoretical basis, mathematical assumptions, and limitations of every risk model | Isolation Forest path-length math, Haversine velocity physics, XGBoost log-odds, and Tarjan SCC proofs formally documented in Sections 4–5 and Appendix A |
-| **Ongoing Monitoring & Backtesting** | Continuously validate challenger policies against historical outcomes prior to live promotion | Rule Builder enforces mandatory 5,000-event historical backtesting (`Caught Fraud $`, `False Positive %`, `Precision`, `Recall`) before hot-publishing any AST rule |
+| **Ongoing Monitoring & Backtesting** | Continuously validate challenger policies against historical outcomes prior to live promotion | Rule Builder enforces mandatory 5,000-event historical backtesting (`Caught Fraud ₹`, `False Positive %`, `Precision`, `Recall`) before hot-publishing any AST rule |
 | **Explainability & Sensitivity Testing** | Quantify exact feature drivers and decision-boundary sensitivity for every adverse action | Every authorization carries additive SHAP attribution bars (`+` / `-`) plus live 60 FPS Counterfactual "What-If" sliders solving exact minimal feature flips |
 | **Effective Challenge & Human Governance** | Prevent unreviewed autonomous model drift from causing unrecoverable financial loss | Bounded-Autonomy pure-code Settlement Arbitrator decouples LLM reasoning from ledger writes, reinforced by signed SHA-256 dossiers and one-click HITL analyst overrides |
 | **Outcomes Analysis & Audit Trail** | Retain immutable forensic lineage linking transaction epoch, model score, rule hits, and final settlement | 64-bit Snowflake IDs, SHA-256 Merkle-chained `journal_entries`, Kafka `disputes.arbitrated` audit log, and Bottom Time-Travel Scrub Bar replay |
@@ -2267,9 +2268,9 @@ When scaling AegisPay across institutional transaction tiers, compute, memory, s
 
 | Deployment Tier | Peak TPS | Gateway Pods (4 vCPU / 4 GB) | PostgreSQL Shards (`SERIALIZABLE`) | Redis Memory (`noeviction` 24h Idem) | Kafka Throughput & Daily Storage | Annualized Settled Volume |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Tier 1 — Emerging PayFac** | `500 TPS` | `6` pods (`24 vCPU`) | `6` shards (`4 vCPU / 16 GB` each) | `8 GB` primary + replica | `~1.8 MB/s` (`~155 GB/day`) | `$1.5B – $5B / yr` |
-| **Tier 2 — Regional Acquirer** | `5,000 TPS` | `24` pods (`96 vCPU`) | `12` shards (`16 vCPU / 64 GB` each) | `64 GB` cluster (3 primaries) | `~18 MB/s` (`~1.5 TB/day`) | `$15B – $50B / yr` |
-| **Tier 3 — Global Card Network** | `50,000 TPS` | `120` pods (`480 vCPU`) | `32` shards (`64 vCPU / 256 GB` NVMe) | `512 GB` sharded cluster | `~180 MB/s` (`~15.5 TB/day`) | `$150B – $500B+ / yr` |
+| **Tier 1 — Emerging PayFac** | `500 TPS` | `6` pods (`24 vCPU`) | `6` shards (`4 vCPU / 16 GB` each) | `8 GB` primary + replica | `~1.8 MB/s` (`~155 GB/day`) | `₹1.5B – ₹5B / yr` |
+| **Tier 2 — Regional Acquirer** | `5,000 TPS` | `24` pods (`96 vCPU`) | `12` shards (`16 vCPU / 64 GB` each) | `64 GB` cluster (3 primaries) | `~18 MB/s` (`~1.5 TB/day`) | `₹15B – ₹50B / yr` |
+| **Tier 3 — Global Card Network** | `50,000 TPS` | `120` pods (`480 vCPU`) | `32` shards (`64 vCPU / 256 GB` NVMe) | `512 GB` sharded cluster | `~180 MB/s` (`~15.5 TB/day`) | `₹150B – ₹500B+ / yr` |
 
 #### Storage Math for 24-Hour Idempotency Keys
 At `5,000 TPS` sustained across `86,400 seconds/day`, the gateway processes `432,000,000` authorizations daily. Each Redis idempotency hash entry (`idem:{owner}:{key}` storing state, 64-byte SHA-256 payload digest, and compact cached JSON receipt) occupies approximately `~420 bytes` including Redis dict overhead, requiring `~181 GB` raw across shards—or `~48 GB` when scoping hot Redis idempotency TTL to `6 hours` while delegating `6h–30d` archival replay lookups to the PostgreSQL `UNIQUE(owner_uid, idempotency_key)` B-tree index.
@@ -2310,8 +2311,8 @@ At `5,000 TPS` sustained across `86,400 seconds/day`, the gateway processes `432
 
 In production payment gateways processing tens of thousands of authorizations per second, tabular feature engineering typically relies on coarse rolling aggregates such as `tx_count_1h`, `sum_amount_24h`, or `avg_ticket_7d`. While fast to compute in Redis or Flink, scalar aggregations destroy **ordering**, **inter-event cadence**, and **motif geometry**:
 
-1. **🪙 Probe-to-Burst Card-Testing Motifs:** An attacker holding stolen Primary Account Numbers (PANs) first submits a low-friction `$1.00` or `$1.25` verification ping at an automated charity or digital micro-merchant (MCC `5818` or `5969`) to confirm Card Verification Value (CVV) validity without triggering issuer SMS alerts. Seconds later—often `14s–38s` after the probe—the attacker launches a high-ticket `$2,400–$4,900` purchase on a high-liquidity crypto or electronics merchant (MCC `6051` / `5732`) from a freshly rotated device fingerprint. Scalar aggregates average `$1.00` and `$3,850` into an unremarkable mean, whereas self-attention directly links event $e_6$ (`$1.00` probe) with $e_8$ (`$3,850` burst) via a sharp attention spike.
-2. **🌊 Adversarial Threshold-Splitting ("Smurfing"):** When institutional rule engines enforce hard deterministic review thresholds (for example, `amount >= $1,000 -> ESCROW_HOLD`), structured fraud rings split a `$3,500` liquidation into four rapid-fire authorizations of `$815`, `$840`, `$880`, and `$910` spaced `9s–22s` apart across distinct merchants. Every individual row stays strictly below `$1,000`, defeating single-row rules completely. The **Transaction DNA Transformer** catches the signature immediately through three coupled signals: collapsed **inter-arrival Shannon entropy** ($H(\Delta t) < 0.42$), **clustered sub-threshold banding** ($\$790 \le a_i \le \$960$), and **device/MCC cadence coherence**.
+1. **🪙 Probe-to-Burst Card-Testing Motifs:** An attacker holding stolen Primary Account Numbers (PANs) first submits a low-friction `₹1.00` or `₹1.25` verification ping at an automated charity or digital micro-merchant (MCC `5818` or `5969`) to confirm Card Verification Value (CVV) validity without triggering issuer SMS alerts. Seconds later—often `14s–38s` after the probe—the attacker launches a high-ticket `₹2,400–₹4,900` purchase on a high-liquidity crypto or electronics merchant (MCC `6051` / `5732`) from a freshly rotated device fingerprint. Scalar aggregates average `₹1.00` and `₹3,850` into an unremarkable mean, whereas self-attention directly links event $e_6$ (`₹1.00` probe) with $e_8$ (`₹3,850` burst) via a sharp attention spike.
+2. **🌊 Adversarial Threshold-Splitting ("Smurfing"):** When institutional rule engines enforce hard deterministic review thresholds (for example, `amount >= ₹1,000 -> ESCROW_HOLD`), structured fraud rings split a `₹3,500` liquidation into four rapid-fire authorizations of `₹815`, `₹840`, `₹880`, and `₹910` spaced `9s–22s` apart across distinct merchants. Every individual row stays strictly below `₹1,000`, defeating single-row rules completely. The **Transaction DNA Transformer** catches the signature immediately through three coupled signals: collapsed **inter-arrival Shannon entropy** ($H(\Delta t) < 0.42$), **clustered sub-threshold banding** ($\text{₹}790 \le a_i \le \text{₹}960$), and **device/MCC cadence coherence**.
 3. **🎭 Device-Switch & Session-Hijack Pivots:** Legitimate cardholders exhibit strong device stickiness (the same mobile hardware token or browser fingerprint across consecutive events) and organic circadian gaps ranging from minutes to days. An account takeover appears as a sudden mid-sequence transition from `DEV-A12` (stable domestic retail MCCs) to an unseen emulator fingerprint `DEV-X99` immediately accompanied by a `3.5×–10×` amount acceleration.
 
 ## 📐 1.2 Mathematical Working Principle & Attention Derivation
@@ -2323,7 +2324,7 @@ For any target cardholder $u$, the sequence encoder extracts the ordered window 
 | $i$ | Positional Index | $\{0, 1, 2, 3, 4, 5, 6, 7\}$ | Encodes causal sequence order & recency bias |
 | $s_i$ | 64-bit Snowflake ID | Numeric String | Monotonic cross-shard event identifier & audit join key |
 | $t_i$ | Unix Epoch Timestamp | Milliseconds | Computes inter-arrival gap $\Delta t_i = \max(1, (t_i - t_{i-1})/1000)$ |
-| $a_i$ | Transaction Amount | USD (Float) | Detects micro-probes ($\le \$5$), smurf bands ($\$790\text{–}\$960$), and burst spikes |
+| $a_i$ | Transaction Amount | INR (Float) | Detects micro-probes ($\le \text{₹}5$), smurf bands ($\text{₹}790\text{–}\text{₹}960$), and burst spikes |
 | $m_i$ | Merchant Category Code | ISO 18245 4-digit MCC | Captures category jump risk (e.g., Grocery `5411` $\to$ Crypto `6051`) |
 | $d_i$ | Device Fingerprint ID | String (`DEV-xxxx`) | Detects mid-sequence hardware handoffs & emulator pivots |
 
@@ -2340,7 +2341,7 @@ Let $\bar{a}_{\text{base}} = \frac{1}{4} \sum_{i=1}^{4} a_i$ denote the cardhold
 
 $$\rho_{\text{accel}} = \frac{\max(1, \bar{a}_{\text{recent}})}{\max(10, \bar{a}_{\text{base}})}$$
 
-When $\rho_{\text{accel}} > 2.2\times$ alongside a prior micro-probe ($a_j \le \$5.00$ for some $j < i$) or a device switch ($d_i \ne d_{i-1}$), the sequence anomaly score escalates non-linearly.
+When $\rho_{\text{accel}} > 2.2\times$ alongside a prior micro-probe ($a_j \le \text{₹}5.00$ for some $j < i$) or a device switch ($d_i \ne d_{i-1}$), the sequence anomaly score escalates non-linearly.
 
 ### 🧮 Step 3: Scaled Dot-Product Self-Attention Weights $\alpha_i$
 In AegisPay's low-latency production inference path (`< 0.4ms` per sequence), the terminal query event $q_8$ attends across all eight key representations $k_1, \dots, k_8$ using causal scaled dot-product scoring combined with domain structural priors (probe-ping salience, smurf-band resonance, burst spike magnitude, device-transition delta, and temporal proximity):
@@ -2355,9 +2356,9 @@ Every event cell inside the **8-Event Self-Attention Weight Heatmap** receives a
 
 | Tag Code | Heatmap Badge | Visual Palette | Trigger Condition | Forensic Meaning |
 | :--- | :--- | :--- | :--- | :--- |
-| `PROBE_PING` | `PRB` | Crimson Intensity (`#EF4444`) | $a_i \le \$5.00$ followed by high-value authorization | Card-validity micro-test probing issuer AVS/CVV gates |
-| `SMURF_SPLIT` | `SMF` | Crimson Intensity (`#EF4444`) | $\$790 \le a_i \le \$960$ within rapid multi-split burst | Deliberate structuring below `$1,000` deterministic rule ceilings |
-| `BURST_SPIKE` | `BST` | Crimson Intensity (`#EF4444`) | $a_i \ge \$1,400$ with elevated acceleration $\rho_{\text{accel}}$ | High-ticket liquidation following probe or session hijack |
+| `PROBE_PING` | `PRB` | Crimson Intensity (`#EF4444`) | $a_i \le \text{₹}5.00$ followed by high-value authorization | Card-validity micro-test probing issuer AVS/CVV gates |
+| `SMURF_SPLIT` | `SMF` | Crimson Intensity (`#EF4444`) | $\text{₹}790 \le a_i \le \text{₹}960$ within rapid multi-split burst | Deliberate structuring below `₹1,000` deterministic rule ceilings |
+| `BURST_SPIKE` | `BST` | Crimson Intensity (`#EF4444`) | $a_i \ge \text{₹}1,400$ with elevated acceleration $\rho_{\text{accel}}$ | High-ticket liquidation following probe or session hijack |
 | `DEVICE_SWITCH` | `DEV` | Amber Intensity (`#F59E0B`) | $d_i \ne d_{i-1}$ inside compressed time interval | Mid-sequence hardware/emulator rotation suggesting ATO |
 | `NORMAL` | `OK` | Electric Cyan (`#00F0FF`) | Organic spend cadence & consistent device lineage | Baseline legitimate cardholder behavioral rhythm |
 
@@ -2376,14 +2377,14 @@ Every event cell inside the **8-Event Self-Attention Weight Heatmap** receives a
 
 | Adversarial / Legitimate Motif | Dominant Sequence Tag Pattern | Typical Entropy $H(\Delta t)$ | Amount Accel $\rho$ | Peak Attention Focus | Recommended Policy Action |
 | :--- | :--- | :---: | :---: | :--- | :--- |
-| **Classic $1.00 Charity Probe -> $3,400 Crypto Liquidation** | `PROBE_PING -> BURST_SPIKE` | `0.28 H` | `6.4×` | Step #6 ($1.00) & Step #8 ($3,400) | `ESCROW_HOLD + Issuer Velocity Lock` |
-| **4-Split $820–$940 Sub-$1,000 Smurfing Ladder** | `SMURF_SPLIT × 4` | `0.21 H` | `4.8×` | Steps #5–#8 ($815–$940) | `DETERMINISTIC_ESCROW_HOLD + GraphSAGE Escalation` |
+| **Classic ₹1.00 Charity Probe -> ₹3,400 Crypto Liquidation** | `PROBE_PING -> BURST_SPIKE` | `0.28 H` | `6.4×` | Step #6 (₹1.00) & Step #8 (₹3,400) | `ESCROW_HOLD + Issuer Velocity Lock` |
+| **4-Split ₹820–₹940 Sub-₹1,000 Smurfing Ladder** | `SMURF_SPLIT × 4` | `0.21 H` | `4.8×` | Steps #5–#8 (₹815–₹940) | `DETERMINISTIC_ESCROW_HOLD + GraphSAGE Escalation` |
 | **Midnight Emulator Device-Switch + Gift Card Drain** | `DEVICE_SWITCH -> BURST_SPIKE` | `0.39 H` | `3.9×` | Step #7 (DEV-X92 switch) | `3DS_BIOMETRIC_STEPUP -> HARD_DECLINE on failure` |
 | **Dormant Account Sudden High-Risk MCC Pivot (5411 -> 6051)** | `DEVICE_SWITCH + BURST_SPIKE` | `0.44 H` | `5.1×` | Step #8 (MCC 6051) | `3DS_BIOMETRIC_STEPUP + Device Re-Attestation` |
 | **Cross-Border Travel Corridor (Verified Biometric)** | `NORMAL × 8` | `0.79 H` | `1.4×` | Distributed Uniform (~12.5%) | `FRICTIONLESS_APPROVE (Low Friction)` |
 | **Recurring SaaS & Utility Subscription Cadence** | `NORMAL × 8` | `0.86 H` | `1.0×` | Distributed Uniform (~12.5%) | `FRICTIONLESS_APPROVE (Zero Step-Up)` |
-| **Rapid 3-Merchant Wire-Transfer Structuring ($910/$925/$935)** | `SMURF_SPLIT × 3` | `0.25 H` | `4.1×` | Steps #6–#8 ($910–$935) | `ESCROW_HOLD + SAR Compliance Queue` |
-| **Dual-Probe ($0.50 + $1.00) Followed by Luxury Electronics ($2,890)** | `PROBE_PING × 2 -> BURST_SPIKE` | `0.22 H` | `7.2×` | Steps #5, #6, #8 | `HARD_DECLINE + PAN Token Revocation` |
+| **Rapid 3-Merchant Wire-Transfer Structuring (₹910/₹925/₹935)** | `SMURF_SPLIT × 3` | `0.25 H` | `4.1×` | Steps #6–#8 (₹910–₹935) | `ESCROW_HOLD + SAR Compliance Queue` |
+| **Dual-Probe (₹0.50 + ₹1.00) Followed by Luxury Electronics (₹2,890)** | `PROBE_PING × 2 -> BURST_SPIKE` | `0.22 H` | `7.2×` | Steps #5, #6, #8 | `HARD_DECLINE + PAN Token Revocation` |
 | **Synthetic Identity Credit-Line Warmup + Bust-Out Finale** | `NORMAL -> DEVICE_SWITCH -> BURST_SPIKE` | `0.36 H` | `8.1×` | Step #8 + SCC Ring Link | `HARD_DECLINE + Full SCC Ring Freeze` |
 | **Bot-Assisted Flash-Sale Scalping (Metronomic 4s Cadence)** | `SMURF_SPLIT + Low Entropy` | `0.14 H` | `2.7×` | Steps #4–#8 (+4s intervals) | `ESCROW_MICRO_HOLD + Biometrics Challenge` |
 
@@ -2433,7 +2434,7 @@ In institutional payment processing, **False Declines (insulting legitimate cust
 
 | Arm ID | Action Name | Customer Friction Cost | Fraud Mitigation Efficacy | Target Context Profile |
 | :---: | :--- | :---: | :---: | :--- |
-| `a_0` | **`FRICTIONLESS_APPROVE`** | `$0.00` (0% abandonment) | `0%` (full exposure) | Low-risk cyan manifold, trusted device, high entropy |
+| `a_0` | **`FRICTIONLESS_APPROVE`** | `₹0.00` (0% abandonment) | `0%` (full exposure) | Low-risk cyan manifold, trusted device, high entropy |
 | `a_1` | **`3DS_BIOMETRIC_STEPUP`** | Moderate (~6.5% checkout drop) | `~78%` (blocks stolen PANs & bots) | Ambiguous amber boundary, novel device, high ticket |
 | `a_2` | **`ESCROW_MICRO_HOLD`** | Low immediate drop; delayed payout | `~91%` (prevents liquidation pre-T+1) | Smurfing bursts, elevated 2-hop GraphSAGE risk |
 | `a_3` | **`HARD_DECLINE`** | `100%` immediate loss if false positive | `100%` zero settlement exposure | Confirmed SCC ring, bot velocity spike, extreme risk |
@@ -2444,7 +2445,7 @@ For each incoming transaction context vector $x_t \in \mathbb{R}^d$, the Context
 
 $$a_t = \arg\max_{a \in \mathcal{A}} \left( \hat{\theta}_a^\top x_t + \alpha_{\text{UCB}} \sqrt{x_t^\top A_a^{-1} x_t} \right), \qquad \hat{\theta}_a = A_a^{-1} b_a$$
 
-Dragging the **Business Risk Appetite Slider** ($\lambda \in [0, 100]$, `Growth / Low Friction` $\leftrightarrow$ `Balanced` $\leftrightarrow$ `Strict Zero-Loss`) dispatches `POST /api/ml/bandit/appetite` and updates `Net Retained Revenue ($)`, `Fraud Loss Prevented ($)`, `False Decline Rate (%)`, `Frictionless Approve (%)`, and all four arm allocation bars in real time.
+Dragging the **Business Risk Appetite Slider** ($\lambda \in [0, 100]$, `Growth / Low Friction` $\leftrightarrow$ `Balanced` $\leftrightarrow$ `Strict Zero-Loss`) dispatches `POST /api/ml/bandit/appetite` and updates `Net Retained Revenue (₹)`, `Fraud Loss Prevented (₹)`, `False Decline Rate (%)`, `Frictionless Approve (%)`, and all four arm allocation bars in real time.
 
 | Appetite ($\lambda$) | Operating Regime | Step-Up Cutoff | Escrow Hold Cutoff | Hard Decline Cutoff | Expected Frictionless % | Expected False-Decline % | Primary Institutional Use Case |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -2506,7 +2507,7 @@ AegisPay monitors three mission-critical real-time payment distributions simulta
 
 | Monitored Feature Distribution | Baseline Regime ($P_b$) | Emerald Nominal (`PSI < 0.10`) | Amber Drift Warning (`0.10 ≤ PSI < 0.25`) | Crimson Critical Drift (`PSI ≥ 0.25`) | Triggering Attack Vector |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **💵 Transaction Amount (`Amount`)** | Log-normal retail/B2B ticket distribution | Stable basket mix | Seasonal ticket inflation | Sharp bimodal spike in `$790–$950` band | `ADVERSARIAL_SMURFING` / `CARD_TESTING_BURST` |
+| **💵 Transaction Amount (`Amount`)** | Log-normal retail/B2B ticket distribution | Stable basket mix | Seasonal ticket inflation | Sharp bimodal spike in `₹790–₹950` band | `ADVERSARIAL_SMURFING` / `CARD_TESTING_BURST` |
 | **🌍 Geo-Velocity (`Geo-Velocity`)** | Domestic & standard air-corridor velocities | Organic travel speeds | Cross-border holiday surge | Supersonic `> 900 km/h` impossible travel bursts | `CARD_TESTING_BURST` / Proxy Exit Hopping |
 | **🧬 Device Entropy (`Device Entropy`)** | 1.0–1.4 cardholders per unique hardware hash | Sticky organic devices | Shared household tablets | High-fanout shared emulator farms & headless scripts | `COLLUSION_FRAUD_RING` / Bot Velocity Attacks |
 
@@ -2518,8 +2519,8 @@ Rather than replacing a live payment fraud model blindly, AegisPay v3.0 mirrors 
 | :--- | :---: | :---: | :--- |
 | **Architecture** | Gradient Boosted Trees + 1-Hop GraphSAGE | 8-Step Transaction DNA Transformer + 2-Hop Inductive GraphSAGE | Captures multi-step smurfing & probe-to-burst motifs invisible to tabular trees |
 | **Precision** | `91.8%` (drops under smurfing evasion) | `95.4%` (`+3.6%` lift, stays resilient under smurfing) | Dramatically cuts false declines on legitimate high-ticket shoppers |
-| **Recall (Fraud Catch Rate)** | `84.2%` (misses sub-$1,000 splits) | `94.7%` (`+10.5%` lift on adversarial structuring) | Catches structured `$790–$950` splits before payout clearing |
-| **False Positive Rate (FPR)** | `1.42%` | `0.68%` (`-52%` relative reduction) | Directly increases `Net Retained Revenue ($)` in Contextual Bandit |
+| **Recall (Fraud Catch Rate)** | `84.2%` (misses sub-₹1,000 splits) | `94.7%` (`+10.5%` lift on adversarial structuring) | Catches structured `₹790–₹950` splits before payout clearing |
+| **False Positive Rate (FPR)** | `1.42%` | `0.68%` (`-52%` relative reduction) | Directly increases `Net Retained Revenue (₹)` in Contextual Bandit |
 | **p99 Inference Latency** | `6.4 ms` | `9.8 ms` (`+3.4 ms`, well inside `35 ms` SLA) | Parallelized ONNX/WebGPU tensor execution stays strictly sub-10ms |
 | **Traffic Allocation** | `100% Production Decisions` | `100% Mirrored Shadow (0% Blocking Impact)` | Zero-risk live validation prior to promotion |
 
@@ -2553,11 +2554,11 @@ Inside the **System Telemetry** view (`src/ui/views/telemetryView.ts`) and mirro
 
 Available both in the global **Chaos & Load Simulator** drawer and directly via the **`Trigger Smurfing Evasion`** button inside **Risk & Model Monitor**:
 
-1. **Attack Injection Mechanism:** Injects a burst of rapid-fire split authorizations sized cleanly between `$790` and `$950` (specifically `$815`, `$840`, `$880`, `$910`) targeted across multiple merchants on shared devices to stay strictly below conventional `$1,000` deterministic thresholds.
+1. **Attack Injection Mechanism:** Injects a burst of rapid-fire split authorizations sized cleanly between `₹790` and `₹950` (specifically `₹815`, `₹840`, `₹880`, `₹910`) targeted across multiple merchants on shared devices to stay strictly below conventional `₹1,000` deterministic thresholds.
 2. **Observable Multi-Module System Reaction (End-to-End Proof):**
-   - **Transaction DNA Transformer:** Flags `SMURFING SPLIT`, collapses Inter-Arrival Time Entropy below `0.42 H`, spikes self-attention weights onto the `$790–$950` split cells (`SMF`), and outputs a clear plain-English structuring explanation.
+   - **Transaction DNA Transformer:** Flags `SMURFING SPLIT`, collapses Inter-Arrival Time Entropy below `0.42 H`, spikes self-attention weights onto the `₹790–₹950` split cells (`SMF`), and outputs a clear plain-English structuring explanation.
    - **Inductive GraphSAGE Manifold:** Projects the involved smurfing cardholders and shared devices sharply into the upper-right **Crimson Fraud Manifold** past the dashed decision boundary.
-   - **MLOps PSI Concept Drift Monitor:** Pushes the `Amount` distribution PSI gauge into **Amber / Crimson Drift** as `$790–$950` volume concentrates anomalously.
+   - **MLOps PSI Concept Drift Monitor:** Pushes the `Amount` distribution PSI gauge into **Amber / Crimson Drift** as `₹790–₹950` volume concentrates anomalously.
    - **Shadow Champion vs. Challenger Comparison:** Demonstrates why `v3.0-Challenger (Temporal Transformer + GNN)` maintains `>94%` recall against threshold-splitting while legacy tabular `v2.4-Champion` suffers recall degradation—motivating live promotion!
 
 ## 📡 4.4 AegisPay v3.0 Deep ML, Biometrics & MLOps REST / WebSocket API Reference
@@ -2702,18 +2703,18 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 
 ## 🧬 E.6 Sequential "Transaction DNA" Transformer (`src/engine/deepMlEngine.ts`)
 
-- **🎯 Architectural Purpose:** Models each cardholder’s rolling 8-event transaction sequence to catch temporal attack motifs—specifically `$1.00` probe-to-burst card testing, `$790–$950` adversarial smurfing splits, and mid-session device handoffs.
+- **🎯 Architectural Purpose:** Models each cardholder’s rolling 8-event transaction sequence to catch temporal attack motifs—specifically `₹1.00` probe-to-burst card testing, `₹790–₹950` adversarial smurfing splits, and mid-session device handoffs.
 - **🧱 Internal Layout & Topology:** Causal 8-slot temporal sequence buffer per cardholder producing 6 engineered sequence metrics + 8-element softmax self-attention simplex + plain-English forensic rationale.
 
 ### 📋 Core Properties & Bounds
 
 | Property Name | Data Type | Nominal Domain / Bounds | Engineering Role & Behavioral Impact |
 | :--- | :--- | :--- | :--- |
-| `events` | `SequenceDnaEvent[8]` | `Chronological oldest->newest` | Captures timestamp, USD amount, MCC, merchantId, deviceId, Δt seconds, tag, and attentionWeight. |
+| `events` | `SequenceDnaEvent[8]` | `Chronological oldest->newest` | Captures timestamp, INR amount, MCC, merchantId, deviceId, Δt seconds, tag, and attentionWeight. |
 | `interArrivalEntropy` | `number [0..1]` | `Normalized Shannon H(Δt)` | Drops below 0.45 under robotic or tightly clustered smurfing bursts. |
 | `amountAcceleration` | `number (ratio)` | `0.2× – 12.0×` | Ratio of trailing 4-event spend average to baseline 4-event spend average. |
-| `probeToBurstDetected` | `boolean` | `true / false` | Fires when a micro-probe (<= $5.00) precedes a high-value burst (>= $900) within the window. |
-| `smurfingSplitDetected` | `boolean` | `true / false` | Fires when >= 3 events cluster inside the $790–$960 sub-threshold band with compressed spacing. |
+| `probeToBurstDetected` | `boolean` | `true / false` | Fires when a micro-probe (<= ₹5.00) precedes a high-value burst (>= ₹900) within the window. |
+| `smurfingSplitDetected` | `boolean` | `true / false` | Fires when >= 3 events cluster inside the ₹790–₹960 sub-threshold band with compressed spacing. |
 
 ### ⚙️ Working Principle ("How It Works" Step-by-Step)
 
@@ -2758,8 +2759,8 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | Property Name | Data Type | Nominal Domain / Bounds | Engineering Role & Behavioral Impact |
 | :--- | :--- | :--- | :--- |
 | `riskAppetite` | `number [0..100]` | `0=Growth, 50=Balanced, 100=Strict` | Executive policy lever shifting reward tradeoff between checkout conversion and zero-loss fraud containment. |
-| `netRetainedRevenueUsd` | `number ($)` | `Cumulative USD` | Total gross legitimate volume preserved via frictionless approvals and recovered step-ups. |
-| `fraudLossPreventedUsd` | `number ($)` | `Cumulative USD` | Total adversarial volume blocked or held in escrow prior to settlement payout. |
+| `netRetainedRevenueUsd` | `number (₹)` | `Cumulative INR` | Total gross legitimate volume preserved via frictionless approvals and recovered step-ups. |
+| `fraudLossPreventedUsd` | `number (₹)` | `Cumulative INR` | Total adversarial volume blocked or held in escrow prior to settlement payout. |
 | `falseDeclineRatePct` | `number (%)` | `0.2% – 3.5%` | Real-time estimate of legitimate buyer insults caused by aggressive cutoffs. |
 | `frictionlessApprovePct` | `number (%)` | `45% – 90%` | Percentage of total authorizations clearing with zero 3DS or escrow friction. |
 
@@ -2825,7 +2826,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 
 | Property Name | Data Type | Nominal Domain / Bounds | Engineering Role & Behavioral Impact |
 | :--- | :--- | :--- | :--- |
-| `nodeRadius` | `number (px)` | `4.5px – 9.0px` | Logarithmically scaled by USD volume so giant whales never occlude neighboring nodes. |
+| `nodeRadius` | `number (px)` | `4.5px – 9.0px` | Logarithmically scaled by INR volume so giant whales never occlude neighboring nodes. |
 | `topSafeZonePx` | `number (px)` | `68px` | Reserved upper viewport safe-zone preventing nodes from sliding beneath the mode switcher or filter HUD. |
 | `lodLabelZoom` | `number` | `1.8x threshold` | Renders compact dark pill labels only for SCC rings, hovered/selected + 1-hop neighbors, or high zoom. |
 | `edgeCurvature` | `quadratic Bezier` | `offset 14–22px` | Visually separates bidirectional wash-trading loops (`A -> B` and `B -> A`) cleanly. |
@@ -2877,9 +2878,9 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 
 ### ⚙️ Working Principle ("How It Works" Step-by-Step)
 
-1. An analyst enters a natural-language policy (e.g., `"Hold payments above $2,500 on high-risk crypto MCC with device velocity >= 5"`).
+1. An analyst enters a natural-language policy (e.g., `"Hold payments above ₹2,500 on high-risk crypto MCC with device velocity >= 5"`).
 2. The backend routes the prompt to Gemini (`responseSchema` JSON AST enforcement) with a zero-key deterministic symbolic parser fallback so compilation succeeds 100% reliably offline or online.
-3. Immediately upon AST emission, `backtestPolicyRule(rule)` evaluates all 5,000 historical rows in `< 3ms`, quantifying exact dollar fraud capture vs. false-positive customer insult rate.
+3. Immediately upon AST emission, `backtestPolicyRule(rule)` evaluates all 5,000 historical rows in `< 3ms`, quantifying exact rupee fraud capture vs. false-positive customer insult rate.
 4. Once satisfied, clicking **Publish to Live Stream** flips `rule.published = true`, immediately activating deterministic enforcement inside the live payment loop.
 
 > 🛡️ **Primary Failure Mode & Production Mitigation:** Overly broad policy accidentally blocking 40% of legitimate traffic. Surfaced immediately by the 5,000-event Backtester before the analyst ever clicks Publish.
@@ -2895,7 +2896,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | :--- | :--- | :--- | :--- |
 | `reasonCode` | `string` | `VISA-10.4 / MC-4837 / CLEAR-00` | Maps dispute evidence directly to card-network representment schema requirements. |
 | `discrepancyFlags` | `string[]` | `Tamper & Drift alerts` | Flags receipt total alterations, tax-math mismatches, timestamp skews, and terminal geo-conflicts. |
-| `autonomyGate` | `enum` | `AUTO_SETTLE | 3DS | ESCROW | HITL` | Pure-code arbitration gate enforcing hard dollar and confidence ceilings. |
+| `autonomyGate` | `enum` | `AUTO_SETTLE | 3DS | ESCROW | HITL` | Pure-code arbitration gate enforcing hard rupee and confidence ceilings. |
 | `rebuttalDossier` | `Structured JSON` | `Evidence + Citations` | Generates bank-ready dispute representment narrative cross-referenced to Snowflake ID and Merkle hash. |
 
 ### ⚙️ Working Principle ("How It Works" Step-by-Step)
@@ -2939,9 +2940,9 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | Feature Identifier | Value Domain | Compute SLA | Mathematical Transform / Source | Risk & Operational Rationale |
 | :--- | :--- | :---: | :--- | :--- |
 | `amount_usd_log1p` | `Float [0..12]` | `0.01ms` | `ln(1 + amountCents / 100)` | Compresses heavy-tailed B2B wire tickets so outliers do not saturate linear layers or Isolation Forest splits. |
-| `amount_zscore_cardholder_30d` | `Float [-4..10]` | `0.08ms` | `(x - μ_30d) / max(σ_30d, $15)` | Measures how many standard deviations the current ticket deviates from this specific cardholder’s rolling 30-day basket. |
-| `amount_to_1000_threshold_gap` | `Float [0..1]` | `0.02ms` | `exp(-|1000 - amt| / 95) if amt < 1000` | Explicitly highlights adversarial threshold-hugging transactions clustering in the $790–$960 smurfing band. |
-| `is_micro_probe_amount` | `Binary {0, 1}` | `0.01ms` | `1 if amountUsd <= 5.00 else 0` | Flags classic $0.50–$2.00 card-testing CVV probes used by automated PAN validation scripts. |
+| `amount_zscore_cardholder_30d` | `Float [-4..10]` | `0.08ms` | `(x - μ_30d) / max(σ_30d, ₹15)` | Measures how many standard deviations the current ticket deviates from this specific cardholder’s rolling 30-day basket. |
+| `amount_to_1000_threshold_gap` | `Float [0..1]` | `0.02ms` | `exp(-|1000 - amt| / 95) if amt < 1000` | Explicitly highlights adversarial threshold-hugging transactions clustering in the ₹790–₹960 smurfing band. |
+| `is_micro_probe_amount` | `Binary {0, 1}` | `0.01ms` | `1 if amountUsd <= 5.00 else 0` | Flags classic ₹0.50–₹2.00 card-testing CVV probes used by automated PAN validation scripts. |
 | `mcc_risk_prior` | `Float [0.05..0.95]` | `0.02ms` | `Bayesian smoothed 90d MCC dispute rate` | Captures structural chargeback base rates (e.g., Crypto 6051 = 0.84 vs. Grocery 5411 = 0.08). |
 | `currency_cross_border_flag` | `Binary {0, 1}` | `0.01ms` | `1 if txCurrency != issuerHomeCurrency` | Cross-border authorizations exhibit 3.4× elevated card-not-present (CNP) fraud prevalence. |
 | `card_present_emv_flag` | `Binary {0, 1}` | `0.01ms` | `1 if EMV chip cryptogram verified` | Distinguishes high-assurance physical chip/tap payments from high-risk e-commerce CNP flows. |
@@ -2962,9 +2963,9 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | `seq_inter_arrival_entropy` | `Float [0..1]` | `0.05ms` | `Normalized Shannon H(Δt_2..8)` | Measures randomness of spacing across the last 8 transactions; drops sharply (<0.42) during scripted attacks. |
 | `seq_min_delta_sec` | `Float [1..86400]` | `0.02ms` | `min(Δt_2..8)` | Captures sub-10-second machine-gun authorization bursts impossible for normal human checkout flows. |
 | `seq_amount_acceleration` | `Float [0.1..15]` | `0.03ms` | `mean(a_5..8) / max(10, mean(a_1..4))` | Quantifies abrupt ticket escalation immediately following low-value account warmup or card testing. |
-| `seq_probe_to_burst_flag` | `Binary {0, 1}` | `0.03ms` | `1 if ∃i<j: a_i<=5 && a_j>=900` | Direct motif indicator for the classic $1.00 charity probe followed by high-value liquidation. |
-| `seq_smurf_band_count` | `Integer [0..8]` | `0.03ms` | `count(790 <= a_i <= 960)` | Counts how many trailing events hug just below the institutional $1,000 review ceiling. |
-| `seq_smurf_cumulative_usd` | `Float [0..8000]` | `0.02ms` | `sum(a_i for a_i in smurf band)` | Exposes total laundered principal (e.g., $3,445 across 4 splits) hidden beneath single-row thresholds. |
+| `seq_probe_to_burst_flag` | `Binary {0, 1}` | `0.03ms` | `1 if ∃i<j: a_i<=5 && a_j>=900` | Direct motif indicator for the classic ₹1.00 charity probe followed by high-value liquidation. |
+| `seq_smurf_band_count` | `Integer [0..8]` | `0.03ms` | `count(790 <= a_i <= 960)` | Counts how many trailing events hug just below the institutional ₹1,000 review ceiling. |
+| `seq_smurf_cumulative_usd` | `Float [0..8000]` | `0.02ms` | `sum(a_i for a_i in smurf band)` | Exposes total laundered principal (e.g., ₹3,445 across 4 splits) hidden beneath single-row thresholds. |
 | `seq_device_switch_count` | `Integer [0..7]` | `0.02ms` | `count(d_i != d_{i-1})` | Counts distinct hardware/browser handoffs inside the 8-event window; >=2 indicates account takeover or mule sharing. |
 | `seq_mcc_transition_entropy` | `Float [0..1]` | `0.04ms` | `Shannon entropy of MCC sequence` | Detects sudden diversification across unrelated high-liquidity merchant categories (crypto, wire, electronics). |
 | `seq_peak_attention_weight` | `Float [0.125..1]` | `0.06ms` | `max(softmax(Q·K^T / √d_k))` | Peak attention concentration; uniform ~0.13 means benign rhythm, whereas >0.32 indicates sharp anomaly localization. |
@@ -2996,7 +2997,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | `geo_haversine_km` | `Float [0..20000]` | `0.02ms` | `Great-circle distance from prior auth` | Exact spherical Earth distance between consecutive cardholder IP/terminal geolocations. |
 | `geo_velocity_kmh` | `Float [0..25000]` | `0.02ms` | `geo_haversine_km / max(0.05, Δt_hr)` | Values > 900 km/h exceed commercial jetliner speed ("Impossible Travel"), signaling credential sharing or proxy hopping. |
 | `device_velocity_1h` | `Integer [0..50]` | `0.04ms` | `Sliding 60m count per deviceId` | Catches high-throughput card-testing bursts hammering multiple PANs from one browser or emulator. |
-| `card_testing_burst_score` | `Float [0..1]` | `0.05ms` | `Composite micro-tx velocity index` | Specifically tuned to isolate rapid sub-$5 authorization sweeps testing stolen card lists. |
+| `card_testing_burst_score` | `Float [0..1]` | `0.05ms` | `Composite micro-tx velocity index` | Specifically tuned to isolate rapid sub-₹5 authorization sweeps testing stolen card lists. |
 | `rate_limiter_token_headroom` | `Float [0..1]` | `0.02ms` | `remainingTokens / bucketCapacity` | Measures proximity to Token Bucket exhaustion before hard HTTP 429 blocking fires. |
 | `rate_limiter_window_saturation` | `Float [0..1]` | `0.02ms` | `windowCount / windowMaxRequests` | Tracks rolling 10-second log saturation for early soft-throttling and 3DS step-up triggers. |
 | `shard_consistent_hash_load` | `Float [0..1]` | `0.02ms` | `routedCount / maxShardCount` | Tracks load balance across `shard-pg-00..05` to correlate tail latency with hot partitions. |
@@ -3018,7 +3019,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | `bandit_risk_appetite_lambda` | `Float [0..100]` | `0.01ms` | `Operator policy slider value` | Controls dynamic LinUCB reward weights between Growth Conversion and Zero-Loss Containment. |
 | `bandit_ucb_exploration_bonus` | `Float [0..0.35]` | `0.04ms` | `α * sqrt(x^T A_a^{-1} x)` | Quantifies epistemic uncertainty on novel merchant/BIN slices so the RL agent explores safely. |
 | `bandit_expected_net_margin_usd` | `Float [-500..2000]` | `0.04ms` | `E[GrossMargin - FraudLoss - Friction]` | Economic objective maximized across all four checkout intervention arms. |
-| `mlops_psi_amount` | `Float [0..1.5]` | `0.08ms` | `Σ (Q_b - P_b) ln(Q_b / P_b) on Amount` | Detects sudden ticket distribution shifts such as adversarial $790–$950 smurfing campaigns. |
+| `mlops_psi_amount` | `Float [0..1.5]` | `0.08ms` | `Σ (Q_b - P_b) ln(Q_b / P_b) on Amount` | Detects sudden ticket distribution shifts such as adversarial ₹790–₹950 smurfing campaigns. |
 | `mlops_psi_geo_velocity` | `Float [0..1.5]` | `0.08ms` | `PSI across Geo-Velocity quantiles` | Detects sudden global proxy-hopping or cross-border travel anomaly regimes. |
 | `mlops_psi_device_entropy` | `Float [0..1.5]` | `0.08ms` | `PSI across Device Fanout buckets` | Detects emerging emulator farms and multi-account hardware sharing waves. |
 | `mlops_shadow_recall_delta` | `Float [-0.2..0.3]` | `0.03ms` | `Recall(Challenger) - Recall(Champion)` | Quantifies live empirical lift justifying atomic promotion of Challenger v3.0 to Production. |
@@ -3032,7 +3033,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 
 ## 🟢 G.1 Scenario `NORMAL_TRAFFIC` — Baseline Multi-Region Authorization — Frictionless Approval Path
 
-> 📌 **Operational Context:** A verified returning retail cardholder (`CH-0014`) purchases `$148.50` of electronics accessories at trusted merchant `M-NOVA-CLOUD` (MCC `5734`, domestic home corridor) from sticky mobile hardware token `DEV-M104` over clean residential subnet `IP-104.22.0/24`.
+> 📌 **Operational Context:** A verified returning retail cardholder (`CH-0014`) purchases `₹148.50` of electronics accessories at trusted merchant `M-NOVA-CLOUD` (MCC `5734`, domestic home corridor) from sticky mobile hardware token `DEV-M104` over clean residential subnet `IP-104.22.0/24`.
 
 ### ⏱️ Millisecond-by-Millisecond Execution Trace
 
@@ -3043,10 +3044,10 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | `T+1.5ms` | **Hybrid Token Bucket & Sliding Window Gate** | Key `CH-0014:IP-104.22.0/24` holds `17.4 / 18.0` tokens and `2 / 22` requests in the rolling 10s log. Gate approves instantly, deducting 1 token (`16.4` remaining) and appending the millisecond timestamp. |
 | `T+2.3ms` | **FNV-1a Consistent Hash Shard Routing** | Partition key `CH-0014:M-NOVA-CLOUD` hashes via 32-bit FNV-1a to token `0x6B419F2C`, resolving clockwise onto healthy virtual node `shard-pg-02#vn19` (`shardIndex = 2`). Shard tower `S2` increments `routedCount` and schedules a cyan parabolic energy arc in the 3D Spatial Vault Arena. |
 | `T+4.8ms` | **Real-Time Tabular Ensemble & Additive SHAP** | Isolation Forest yields `0.11`, XGBoost log-odds yields `0.14`, composite `ensembleRiskScore = 0.13` (`13.0%`). Top SHAP drivers show negative risk contributions from low MCC prior (`-0.18`), zero geo-jump (`-0.14`), and sticky device (`-0.12`). |
-| `T+5.4ms` | **Sequential Transaction DNA Transformer** | Reconstructs `CH-0014`’s 8-event history (`$42`, `$89`, `$112`, `$64`, `$130`, `$95`, `$118`, `$148.50`). Inter-arrival entropy `H(Δt) = 0.84 H` (natural human spacing), amount acceleration `1.3×`, zero probes/smurfs. Attention weights distribute evenly (`10%–16%`), yielding `sequenceRiskScore = 0.14` (`NOMINAL SEQ`). |
+| `T+5.4ms` | **Sequential Transaction DNA Transformer** | Reconstructs `CH-0014`’s 8-event history (`₹42`, `₹89`, `₹112`, `₹64`, `₹130`, `₹95`, `₹118`, `₹148.50`). Inter-arrival entropy `H(Δt) = 0.84 H` (natural human spacing), amount acceleration `1.3×`, zero probes/smurfs. Attention weights distribute evenly (`10%–16%`), yielding `sequenceRiskScore = 0.14` (`NOMINAL SEQ`). |
 | `T+6.8ms` | **Inductive GraphSAGE 2-Hop Manifold Projection** | Node `CH-0014` aggregates 1-hop merchant chargeback rate (`0.8%`), `sharedDeviceDegree = 1`, and `twoHopNeighborRisk = 0.11`. Projects cleanly into the lower-left Electric Cyan cluster at `(-0.62, -0.48)`, far left of the dashed decision boundary. |
-| `T+7.5ms` | **Contextual Bandit (LinUCB) Action Selection** | With Business Risk Appetite at Balanced (`λ = 50`), LinUCB computes highest expected net economic utility for Arm `a_0` (`FRICTIONLESS_APPROVE`): `$0.00` friction penalty, `+$148.50` retained gross volume, `0.0%` false-decline insult. |
-| `T+11.2ms` | **ACID Double-Entry Ledger & SHA-256 Merkle Seal** | Posts atomic `DEBIT CH-0014 ($148.50)` and `CREDIT M-NOVA-CLOUD ($148.50)` inside integer cents (`14850`). Verifies `SUM(DEBITS) === SUM(CREDITS)`, chains SHA-256 hash onto prior commit, updates `merkleRootHash`, and stores idempotent receipt. |
+| `T+7.5ms` | **Contextual Bandit (LinUCB) Action Selection** | With Business Risk Appetite at Balanced (`λ = 50`), LinUCB computes highest expected net economic utility for Arm `a_0` (`FRICTIONLESS_APPROVE`): `₹0.00` friction penalty, `+₹148.50` retained gross volume, `0.0%` false-decline insult. |
+| `T+11.2ms` | **ACID Double-Entry Ledger & SHA-256 Merkle Seal** | Posts atomic `DEBIT CH-0014 (₹148.50)` and `CREDIT M-NOVA-CLOUD (₹148.50)` inside integer cents (`14850`). Verifies `SUM(DEBITS) === SUM(CREDITS)`, chains SHA-256 hash onto prior commit, updates `merkleRootHash`, and stores idempotent receipt. |
 | `T+14.1ms` | **Kafka Fan-Out & 60 FPS Spatial Broadcast** | Publishes `PAYMENT_SETTLED` event onto Kafka partition `p2`, updates Time-Travel frame buffer, pushes delta via `/ws/telemetry`, and renders an emerald-cyan flow particle across the 2D Forensic Graph and 3D Vault Arena. |
 
 ### 🎯 Observable Verification Outcomes
@@ -3061,7 +3062,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 
 ## 🔁 G.2 Scenario `DUPLICATE_RETRY_STORM` — 50x Concurrent Duplicate Retry Storm — Zero Double-Debit Proof
 
-> 📌 **Operational Context:** A mobile client experiences an upstream carrier proxy timeout after submitting `$420.00` (`Idempotency-Key: idem-storm-9941`). Aggressive SDK retry loops plus load-balancer replays hammer the gateway with 50 identical authorization requests inside 85 milliseconds.
+> 📌 **Operational Context:** A mobile client experiences an upstream carrier proxy timeout after submitting `₹420.00` (`Idempotency-Key: idem-storm-9941`). Aggressive SDK retry loops plus load-balancer replays hammer the gateway with 50 identical authorization requests inside 85 milliseconds.
 
 ### ⏱️ Millisecond-by-Millisecond Execution Trace
 
@@ -3069,7 +3070,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | :---: | :--- | :--- |
 | `T+0.5ms` | **Request #1 Acquires Atomic Idempotency Lock** | First arrival checks `idempotencyMap` (production Redis `SET idem-storm-9941 PENDING NX PX 30000`), wins the mutex, and proceeds into shard routing and double-entry posting. |
 | `T+1.2ms–T+85ms` | **Requests #2 through #50 Hit Deduplication Short-Circuit** | All 49 concurrent duplicate arrivals match `idem-storm-9941`. Instead of mutating account balances or creating duplicate journal rows, every replay receives `{ replayed: true, status: "IDEMPOTENT_REPLAY", originalEntry }` directly from the cached commit receipt. |
-| `T+12.0ms` | **Single Atomic Ledger Posting Verified** | Exactly ONE debit leg (`-$420.00`) and ONE credit leg (`+$420.00`) are appended to the SHA-256 Merkle chain. `totalDebitsCents` and `totalCreditsCents` advance by `42000` cents—never `50 × 42000 = 2,100,000` cents. |
+| `T+12.0ms` | **Single Atomic Ledger Posting Verified** | Exactly ONE debit leg (`-₹420.00`) and ONE credit leg (`+₹420.00`) are appended to the SHA-256 Merkle chain. `totalDebitsCents` and `totalCreditsCents` advance by `42000` cents—never `50 × 42000 = 2,100,000` cents. |
 | `T+15.0ms` | **Cache Hit Rate & Replay Telemetry Surge** | Idempotency cache hit rate spikes toward `98.0%`, Kafka logs deduplicated replay telemetry without triggering false fraud declines, and the **50x Duplicate Retry Storm Proof** widget inside `Accounting Ledger` displays `49 Replays Neutralized • 0 Double Debits`. |
 | `T+18.0ms` | **Consistent Hash & CPU/GPU Monitor Stability** | Because 49 duplicate writes never acquire PostgreSQL row locks, shard p99 latency stays flat and host CPU utilization remains strictly within nominal headroom. |
 
@@ -3077,7 +3078,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 
 | Verification Dimension | Expected Live Result | Engineering Proof |
 | :--- | :--- | :--- |
-| **Committed Debits** | `1 × $420.00 (Exact)` | 49 duplicate retries returned cached receipt |
+| **Committed Debits** | `1 × ₹420.00 (Exact)` | 49 duplicate retries returned cached receipt |
 | **Double-Debit Incidents** | `0 (Mathematically Impossible)` | Enforced by unique key + atomic posting gate |
 | **Idempotency Cache Hit Rate** | `98.0%` | Short-circuited before relational lock acquisition |
 | **Merkle Chain Growth** | `+1 Entry Only` | Zero duplicate hash-chain pollution |
@@ -3110,7 +3111,7 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 
 ## ⚡ G.4 Scenario `CARD_TESTING_BURST` — Geo-Impossible Card-Testing Burst — Probe-to-Burst Attention & Token Bucket Throttle
 
-> 📌 **Operational Context:** An automated PAN-checker probes stolen card `CH-0007` with rapid `$1.00–$1.75` pings from Lagos (`6.52°N, 3.38°E`) 12 minutes after a legitimate checkout in New York (`40.71°N, -74.01°W`), then launches a `$3,450` crypto liquidation burst.
+> 📌 **Operational Context:** An automated PAN-checker probes stolen card `CH-0007` with rapid `₹1.00–₹1.75` pings from Lagos (`6.52°N, 3.38°E`) 12 minutes after a legitimate checkout in New York (`40.71°N, -74.01°W`), then launches a `₹3,450` crypto liquidation burst.
 
 ### ⏱️ Millisecond-by-Millisecond Execution Trace
 
@@ -3118,40 +3119,40 @@ Available both in the global **Chaos & Load Simulator** drawer and directly via 
 | :---: | :--- | :--- |
 | `T+0.8ms` | **Haversine Great-Circle Impossible Travel Computation** | `haversineKm(40.71, -74.01, 6.52, 3.38)` returns `8,448 km`. Divided by `Δt = 0.20 hr`, `geoVelocityKmh` explodes to `42,240 km/h` (>46× commercial jet speed). |
 | `T+1.6ms` | **Token Bucket Exhaustion & Sliding Window Block** | Burst rate of `16 tx/hr` rapidly drains bucket tokens to `0.0`, causing subsequent probe attempts to be short-circuited with `BLOCKED` status and incrementing `rateLimitedCount`. |
-| `T+3.9ms` | **Transaction DNA Probe-to-Burst Self-Attention Spike** | The 8-event Transformer tags step `#6` (`$1.00`) as `PROBE_PING` (`PRB`) and step `#8` (`$3,450`) as `BURST_SPIKE` (`BST`). Attention weights lock onto `#6` (`31%`) and `#8` (`38%`), collapsing entropy to `0.26 H` and setting `probeToBurstDetected = true`. |
+| `T+3.9ms` | **Transaction DNA Probe-to-Burst Self-Attention Spike** | The 8-event Transformer tags step `#6` (`₹1.00`) as `PROBE_PING` (`PRB`) and step `#8` (`₹3,450`) as `BURST_SPIKE` (`BST`). Attention weights lock onto `#6` (`31%`) and `#8` (`38%`), collapsing entropy to `0.26 H` and setting `probeToBurstDetected = true`. |
 | `T+5.2ms` | **Additive SHAP Attribution & Counterfactual Margin** | SHAP waterfall attributes `+0.41` to Impossible Travel Geo-Velocity and `+0.29` to Card-Testing Burst Score. The Right Inspector’s Counterfactual "What-If" solver quantifies exact feature reductions needed to flip back to 3DS challenge. |
-| `T+7.1ms` | **MLOps Geo-Velocity PSI Critical Alert** | `Geo-Velocity` PSI climbs past `0.25` (Crimson Drift), alerting ML Ops engineers to the active proxy-hopping campaign while prevented fraud USD accumulates live. |
+| `T+7.1ms` | **MLOps Geo-Velocity PSI Critical Alert** | `Geo-Velocity` PSI climbs past `0.25` (Crimson Drift), alerting ML Ops engineers to the active proxy-hopping campaign while prevented fraud INR accumulates live. |
 
 ### 🎯 Observable Verification Outcomes
 
 | Verification Dimension | Expected Live Result | Engineering Proof |
 | :--- | :--- | :--- |
 | **Geo-Velocity Computed** | `> 6,800 km/h (Supersonic)` | Instant Haversine impossible-travel flag |
-| **Transformer Verdict** | `PROBE-TO-BURST` | Peak attention focused on $1.00 probe & $3,450 spike |
+| **Transformer Verdict** | `PROBE-TO-BURST` | Peak attention focused on ₹1.00 probe & ₹3,450 spike |
 | **Rate Limiter Action** | `Throttled / BLOCKED` | Preserves downstream acquiring rail capacity |
 | **PSI Concept Drift** | `Geo-Velocity Crimson` | Real-time quantile divergence detected |
 | **Bandit Decision** | `HARD_DECLINE / ESCROW_HOLD` | Zero settlement leakage |
 
 ## 🌊 G.5 Scenario `ADVERSARIAL_SMURFING` — Adversarial "Threshold-Splitting" Smurfing — Evasion Defeated by Transformer + GraphSAGE
 
-> 📌 **Operational Context:** Sophisticated adversaries probe AegisPay’s `$1,000` single-transaction review threshold and deliberately structure a `$3,445` payout into four rapid sub-threshold splits (`$815`, `$840`, `$880`, `$910`) routed within 45 seconds across distinct merchants to evade legacy tabular rules.
+> 📌 **Operational Context:** Sophisticated adversaries probe AegisPay’s `₹1,000` single-transaction review threshold and deliberately structure a `₹3,445` payout into four rapid sub-threshold splits (`₹815`, `₹840`, `₹880`, `₹910`) routed within 45 seconds across distinct merchants to evade legacy tabular rules.
 
 ### ⏱️ Millisecond-by-Millisecond Execution Trace
 
 | Elapsed Time | Pipeline Stage | Exact Computation, State Mutation & System Behavior |
 | :---: | :--- | :--- |
-| `T+1.0ms` | **Legacy Tabular Rule Blind Spot Exposed** | Every individual transaction row satisfies `amountUsd < $1,000`. Legacy single-row rules (`v2.4-Champion: XGBoost`) see modest per-row scores (`0.42–0.51`), causing Champion recall to dip noticeably in the Shadow Pipeline monitor. |
-| `T+3.2ms` | **Sequential Transaction DNA Transformer Unmasks Structuring** | Inspecting the full 8-event cardholder timeline, the Transformer detects four consecutive events inside the `$790–$960` band spaced `9s–19s` apart. Inter-arrival entropy collapses to `0.22 H`, amount acceleration spikes to `4.6×`, all four split cells illuminate crimson (`SMF`) in the Self-Attention Weight Heatmap, and `smurfingSplitDetected = true` triggers a `>89%` sequence risk verdict. |
+| `T+1.0ms` | **Legacy Tabular Rule Blind Spot Exposed** | Every individual transaction row satisfies `amountUsd < ₹1,000`. Legacy single-row rules (`v2.4-Champion: XGBoost`) see modest per-row scores (`0.42–0.51`), causing Champion recall to dip noticeably in the Shadow Pipeline monitor. |
+| `T+3.2ms` | **Sequential Transaction DNA Transformer Unmasks Structuring** | Inspecting the full 8-event cardholder timeline, the Transformer detects four consecutive events inside the `₹790–₹960` band spaced `9s–19s` apart. Inter-arrival entropy collapses to `0.22 H`, amount acceleration spikes to `4.6×`, all four split cells illuminate crimson (`SMF`) in the Self-Attention Weight Heatmap, and `smurfingSplitDetected = true` triggers a `>89%` sequence risk verdict. |
 | `T+4.8ms` | **Inductive GraphSAGE 2-Hop Contagion Confirmation** | Even though the smurfer rotated merchants across the four splits, the 2-hop neighborhood aggregator links the shared device and co-transacting syndicate accounts, driving the points across the dashed frontier into the Crimson Fraud Manifold. |
-| `T+6.3ms` | **MLOps Amount PSI Drift & Shadow Challenger Lift** | Because abnormal authorization mass piles up inside the `$790–$950` quantile bucket, `Amount` PSI spikes into Amber/Crimson Drift. Side-by-side Shadow metrics immediately prove `v3.0-Challenger (Temporal Transformer + GNN)` maintains `94.7%` recall vs. Champion’s degraded recall—allowing one-click audited production promotion! |
+| `T+6.3ms` | **MLOps Amount PSI Drift & Shadow Challenger Lift** | Because abnormal authorization mass piles up inside the `₹790–₹950` quantile bucket, `Amount` PSI spikes into Amber/Crimson Drift. Side-by-side Shadow metrics immediately prove `v3.0-Challenger (Temporal Transformer + GNN)` maintains `94.7%` recall vs. Champion’s degraded recall—allowing one-click audited production promotion! |
 | `T+8.5ms` | **Contextual Bandit Dynamic Containment** | Shifting the Business Risk Appetite slider toward `Strict Zero-Loss` dynamically tightens `ESCROW_MICRO_HOLD` and `HARD_DECLINE` boundaries, holding the entire structured principal before T+1 payout clearing. |
 
 ### 🎯 Observable Verification Outcomes
 
 | Verification Dimension | Expected Live Result | Engineering Proof |
 | :--- | :--- | :--- |
-| **Individual Split Amounts** | `$815, $840, $880, $910` | All strictly < $1,000 single-row ceiling |
-| **Cumulative Laundered Sum** | `$3,445 Neutralized` | Caught sequentially before settlement release |
+| **Individual Split Amounts** | `₹815, ₹840, ₹880, ₹910` | All strictly < ₹1,000 single-row ceiling |
+| **Cumulative Laundered Sum** | `₹3,445 Neutralized` | Caught sequentially before settlement release |
 | **Transformer Tagging** | `SMURFING SPLIT (4× SMF)` | Inter-arrival entropy < 0.35 H |
 | **Shadow Challenger Recall Lift** | `+10.5% over v2.4 Champion` | Justifies audited Promote Challenger action |
 | **Amount Distribution PSI** | `Amber / Crimson Drift` | Quantifies real-time structuring anomaly |
@@ -3190,7 +3191,7 @@ When AegisPay’s **Bounded-Autonomy Dispute Desk** generates a structured dispu
 
 | Network & Code | Official Dispute Category | Primary Forensic Evidence Extracted by AegisPay | Multimodal Receipt Cross-Check | Automated Bounded-Autonomy Disposition |
 | :--- | :--- | :--- | :--- | :--- |
-| `VISA-10.4` | **Other Fraud — Card-Absent Environment (CE 3.0)** | Historical device fingerprint lineage (`DEV-xxxx`), IP subnet match across >=2 prior undisputed settled TXs (>120d old), AVS/CVV2 match, Biometrics human score > 85% | Verifies delivery address, item SKUs, and UTC timestamp match within ±120s of authorization | Auto-Draft Representment Dossier; HITL Sign-Off if amount > $1,500 |
+| `VISA-10.4` | **Other Fraud — Card-Absent Environment (CE 3.0)** | Historical device fingerprint lineage (`DEV-xxxx`), IP subnet match across >=2 prior undisputed settled TXs (>120d old), AVS/CVV2 match, Biometrics human score > 85% | Verifies delivery address, item SKUs, and UTC timestamp match within ±120s of authorization | Auto-Draft Representment Dossier; HITL Sign-Off if amount > ₹1,500 |
 | `VISA-10.1` | **EMV Liability Shift Counterfeit Fraud** | EMV cryptogram verification flag, terminal capability tag, and chip-fallback telemetry | Confirms physical merchant terminal ID & receipt signature line | Deterministic Liability Check + Evidence Bundle |
 | `VISA-10.5` | **Visa Fraud Monitoring Program (VFMP / VAMP)** | Portfolio-wide fraud-to-sales bps tracker, Contextual Bandit strict containment mode (`λ >= 80`), and 3DS2 step-up coverage | Audits merchant fulfillment receipts across suspect SKU cohort | Trigger Risk Executive Containment + Shift Bandit Slider to Strict |
 | `VISA-13.1` | **Merchandise / Services Not Received** | Carrier tracking proof of delivery, geo-matched signature coordinates, and digital download IP access logs | Cross-checks invoice line items against shipment manifest & tax total | Attach Signed Delivery + Merkle Settlement Proof |
@@ -3266,8 +3267,8 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | `events` | `SequenceDnaEvent[8]` | `Exact length 8` | Chronologically ordered oldest-to-newest behavioral sequence including `snowflakeId`, `timestamp`, `amountUsd`, `mcc`, `merchantId`, `deviceId`, `deltaSecFromPrev`, `attentionWeight`, and semantic `tag`. |
 | `interArrivalEntropy` | `number` | `[0.00, 1.00]` | Normalized Shannon entropy across inter-arrival intervals; values `< 0.45` highlight robotic or coordinated smurfing bursts in crimson. |
 | `amountAcceleration` | `number` | `>= 0.10` | Ratio of trailing 4-event spend average to baseline 4-event spend average; values `> 2.2×` flag sudden ticket escalation. |
-| `probeToBurstDetected` | `boolean` | `true | false` | Detects classic `$1.00–$5.00` card-test micro-probe followed by high-value liquidation burst inside the 8-event window. |
-| `smurfingSplitDetected` | `boolean` | `true | false` | Detects `>= 3` rapid sub-threshold transactions clustered inside `$790–$960` designed to evade `$1,000` single-row rules. |
+| `probeToBurstDetected` | `boolean` | `true | false` | Detects classic `₹1.00–₹5.00` card-test micro-probe followed by high-value liquidation burst inside the 8-event window. |
+| `smurfingSplitDetected` | `boolean` | `true | false` | Detects `>= 3` rapid sub-threshold transactions clustered inside `₹790–₹960` designed to evade `₹1,000` single-row rules. |
 | `sequenceRiskScore` | `number` | `[0.00, 1.00]` | Calibrated probability output of the Temporal Sequence Transformer driving header verdict severity and Challenger v3.0 recall. |
 | `peakAttentionIndex` | `number` | `Integer 0..7` | 0-based index of the highest-attention historical event cell highlighted in the Inspector heatmap caption. |
 | `explanation` | `string` | `Plain English (<= 240 chars)` | Deterministic, audit-safe forensic narrative explaining the exact events and ratios that drove the sequence verdict. |
@@ -3298,8 +3299,8 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | :--- | :--- | :--- | :--- |
 | `riskAppetite` | `number` | `[0, 100]` | Interactive executive risk dial (`0 = Growth / Low Friction`, `50 = Balanced`, `100 = Strict Zero-Loss`). |
 | `regimeLabel` | `string` | `Human Regime Label` | Live badge describing current commercial posture (`Growth / Low Friction`, `Balanced Institutional`, `Strict Zero-Loss`). |
-| `netRetainedRevenueUsd` | `number` | `USD >= 0` | Net cumulative gross legitimate transaction volume preserved after friction and expected loss adjustments. |
-| `fraudLossPreventedUsd` | `number` | `USD >= 0` | Cumulative adversarial volume blocked or escrowed across Bandit protective arms. |
+| `netRetainedRevenueUsd` | `number` | `INR >= 0` | Net cumulative gross legitimate transaction volume preserved after friction and expected loss adjustments. |
+| `fraudLossPreventedUsd` | `number` | `INR >= 0` | Cumulative adversarial volume blocked or escrowed across Bandit protective arms. |
 | `falseDeclineRatePct` | `number` | `[0.1, 5.0] %` | Estimated percentage of legitimate buyers erroneously declined under current appetite weights. |
 | `frictionlessApprovePct` | `number` | `[35, 95] %` | Share of live authorizations completing with zero 3DS or escrow step-up challenge. |
 | `rewardWeights` | `object` | `{ revenue, fraudPenalty, frictionPenalty }` | Normalized live scalar weights steering LinUCB expected utility calculation. |
@@ -3346,7 +3347,7 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | `liveTps` | `number` | `Transactions / sec` | Current gateway throughput displayed in Top Ticker and 3D Spatial HUD. |
 | `p50LatencyMs / p95LatencyMs / p99LatencyMs` | `number` | `Milliseconds` | Tail-latency percentiles enforcing sub-35ms normal SLA and exposing shard failover degradation cleanly. |
 | `cacheHitRatePct` | `number` | `[0, 100] %` | Combined Redis/in-memory feature & idempotency deduplication hit ratio. |
-| `preventedFraudUsd` | `number` | `Cumulative USD` | Total adversarial volume blocked via Escrow Holds, Hard Declines, and Bot Velocity intercepts. |
+| `preventedFraudUsd` | `number` | `Cumulative INR` | Total adversarial volume blocked via Escrow Holds, Hard Declines, and Bot Velocity intercepts. |
 | `merkleRootHash / merkleValid` | `string / boolean` | `64-char SHA-256 / bool` | Cryptographic ledger seal proving zero historical tampering across double-entry postings. |
 | `cpuUsagePct / gpuUsagePct / memoryUsedPct / cpuCores / gpuRenderMs` | `number` | `Live Hardware Telemetry` | Powers the clickable Top Ticker `CPU/GPU` pill and Official System GPU & CPU Payment Monitor. |
 
@@ -3354,7 +3355,7 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 
 # 🏪 Appendix J: Institutional ISO-18245 Merchant Category Code (MCC) Risk Prior, Liquidity & Bandit Friction Encyclopedia
 
-> 🏦 **Why MCC Priors Matter in Multi-Layer Fraud Defense:** A `$910` authorization at a domestic municipal utility (`MCC 4900`) carries an order-of-magnitude lower liquidation risk than the exact same `$910` authorization at a cross-border virtual currency exchange (`MCC 6051`), quasi-cash wire desk (`MCC 4829`), or instant digital gift-card marketplace (`MCC 5818`). AegisPay’s **Tabular Ensemble**, **Transaction DNA Transformer** (MCC jump transitions), **GraphSAGE 2-Hop Aggregator** (`merchantChargebackRate`), and **Contextual Bandit (LinUCB)** incorporate calibrated ISO-18245 MCC risk priors across 80 institutional acquiring verticals.
+> 🏦 **Why MCC Priors Matter in Multi-Layer Fraud Defense:** A `₹910` authorization at a domestic municipal utility (`MCC 4900`) carries an order-of-magnitude lower liquidation risk than the exact same `₹910` authorization at a cross-border virtual currency exchange (`MCC 6051`), quasi-cash wire desk (`MCC 4829`), or instant digital gift-card marketplace (`MCC 5818`). AegisPay’s **Tabular Ensemble**, **Transaction DNA Transformer** (MCC jump transitions), **GraphSAGE 2-Hop Aggregator** (`merchantChargebackRate`), and **Contextual Bandit (LinUCB)** incorporate calibrated ISO-18245 MCC risk priors across 80 institutional acquiring verticals.
 
 | ISO MCC | Acquiring Vertical / Merchant Class | Base Risk Prior | Liquidation Liquidity | Smurfing / Structuring Susceptibility | Typical Chargeback Profile | Default Bandit Posture (Balanced λ=50) |
 | :---: | :--- | :---: | :---: | :---: | :--- | :--- |
@@ -3363,9 +3364,9 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | `6012` | **Financial Institutions — Quasi-Cash & Stored Value Load** | `0.82` | Instant Irreversible | Very High | Prepaid Wallet Laundering & Split Structuring | `3DS_BIOMETRIC_STEPUP / ESCROW_MICRO_HOLD` |
 | `7995` | **Betting, Online Casinos & Wagering Chips** | `0.84` | High Cash-Out | Very High | Friendly Fraud + Stolen Card Wash Cycles | `3DS_BIOMETRIC_STEPUP Mandatory` |
 | `5967` | **Direct Marketing — High-Risk Continuity & Digital Access** | `0.78` | High Digital | High | MC-4853 / VISA-13.6 Cancelled Recurring Disputes | `3DS_BIOMETRIC_STEPUP on New Devices` |
-| `5816` | **Digital Goods — Games & Virtual In-App Currencies** | `0.74` | High Resale | High (Card-Testing Hub) | Classic $1.00 Probe -> High-Ticket Skin/Currency Burst | `DNA Probe-to-Burst Gate + 3DS Step-Up` |
+| `5816` | **Digital Goods — Games & Virtual In-App Currencies** | `0.74` | High Resale | High (Card-Testing Hub) | Classic ₹1.00 Probe -> High-Ticket Skin/Currency Burst | `DNA Probe-to-Burst Gate + 3DS Step-Up` |
 | `5818` | **Digital Goods — Large Multi-Category Marketplaces** | `0.72` | High Gift-Card Resale | Very High | Headless Bot Scalping & E-Gift Card Draining | `Biometrics Bot Guard + 3DS Step-Up` |
-| `5732` | **Electronics Stores (High-Resale Smartphones & GPUs)** | `0.68` | High Physical Resale | High | BOPIS (Buy Online Pickup In Store) Stolen Card Bust-Out | `3DS Step-Up > $750 + Geo-Velocity Check` |
+| `5732` | **Electronics Stores (High-Resale Smartphones & GPUs)** | `0.68` | High Physical Resale | High | BOPIS (Buy Online Pickup In Store) Stolen Card Bust-Out | `3DS Step-Up > ₹750 + Geo-Velocity Check` |
 | `5944` | **Jewelry, Watches, Bullion & Precious Metals** | `0.76` | Instant Store-of-Value | Very High | High-Ticket CNP Fraud & Mule Reshipping | `ESCROW_MICRO_HOLD on New Accounts` |
 | `4511` | **Airlines & International Air Carriers** | `0.62` | High Immediate Travel | Moderate | Last-Minute Cross-Border Mule Ticket Purchases | `Geo-Velocity + 3DS2 Exemption Scoring` |
 | `4722` | **Travel Agencies & Tour Operators** | `0.64` | High Ticket Value | Moderate | VISA-13.1 Service Not Rendered & Stolen Corporate Cards | `3DS Step-Up on Cross-Border BINs` |
@@ -3380,25 +3381,25 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | `5734` | **Computer Software & License Marketplaces** | `0.55` | Instant Key Resale | High | Automated Botnet License Key Harvesting | `Biometrics Bot Classifier + 3DS Step-Up` |
 | `4814` | **Telecommunication Services & Prepaid SIM Top-Ups** | `0.63` | High Airtime Resale | High | Rapid International Prepaid Top-Up Draining | `Token Bucket Burst Cap + DNA Sequence` |
 | `4816` | **Computer Network & Hosting / VPN Providers** | `0.49` | Low Cash-Out | Moderate | Proxy Infrastructure Funded with Stolen PANs | `IP Subnet Fanout Check` |
-| `5311` | **Department Stores (Omnichannel Retail)** | `0.34` | Moderate Resale | Moderate | Gift Card Kiosk & Curbside Pickup Abuse | `Frictionless Approve < $600` |
+| `5311` | **Department Stores (Omnichannel Retail)** | `0.34` | Moderate Resale | Moderate | Gift Card Kiosk & Curbside Pickup Abuse | `Frictionless Approve < ₹600` |
 | `5399` | **Miscellaneous General Merchandise** | `0.44` | Moderate Resale | Moderate | Mixed SKU Fraud & Reshipping Drop Addresses | `Balanced Bandit Scoring` |
 | `5411` | **Grocery Stores & Supermarkets** | `0.09` | Low (Perishable) | Low (High Gift-Card Exception) | Very Low Baseline; Occasional Physical Gift-Card Spikes | `FRICTIONLESS_APPROVE (Growth Priority)` |
 | `5499` | **Convenience Stores & Specialty Food Markets** | `0.14` | Low | Low | Small-Ticket Card-Present Baseline | `FRICTIONLESS_APPROVE` |
 | `5541` | **Service Stations (With or Without Ancillary Services)** | `0.24` | Low | Low | Skimmer Testing Ground Prior to High-Ticket Fraud | `DNA Probe-Detection Watch` |
-| `5542` | **Automated Fuel Dispensers (AFD)** | `0.31` | Low | Low (Card-Test Vector) | Classic $1.00 Pre-Auth Verification Probe Target | `DNA Probe-to-Burst Linkage` |
+| `5542` | **Automated Fuel Dispensers (AFD)** | `0.31` | Low | Low (Card-Test Vector) | Classic ₹1.00 Pre-Auth Verification Probe Target | `DNA Probe-to-Burst Linkage` |
 | `5812` | **Eating Places & Full-Service Restaurants** | `0.12` | Zero Resale | Very Low | Tip Adjustment Disputes & Friendly Fraud | `FRICTIONLESS_APPROVE` |
-| `5814` | **Fast Food & Quick-Service Restaurants (QSR)** | `0.11` | Zero Resale | Low (Micro-Test Vector) | Occasional $2–$5 Mobile App Credential Stuffing | `Biometrics App Shield + Frictionless` |
-| `5912` | **Drug Stores & Pharmacies** | `0.16` | Low-Moderate | Low | Prepaid Card Rack Purchases in High Velocity | `FRICTIONLESS_APPROVE < $400` |
+| `5814` | **Fast Food & Quick-Service Restaurants (QSR)** | `0.11` | Zero Resale | Low (Micro-Test Vector) | Occasional ₹2–₹5 Mobile App Credential Stuffing | `Biometrics App Shield + Frictionless` |
+| `5912` | **Drug Stores & Pharmacies** | `0.16` | Low-Moderate | Low | Prepaid Card Rack Purchases in High Velocity | `FRICTIONLESS_APPROVE < ₹400` |
 | `5921` | **Package Stores — Beer, Wine & Spirits** | `0.22` | Low-Moderate | Low | On-Demand Delivery Account Takeover | `Balanced Frictionless` |
 | `5651` | **Family Clothing & Apparel Stores** | `0.32` | Moderate | Low-Moderate | Luxury Streetwear Drop Bot Scalping | `Biometrics Curvature Check on Drops` |
 | `5661` | **Shoe & Sneaker Boutiques** | `0.48` | High Limited Resale | High (Bot Scalping) | Playwright/Puppeteer Checkout Bots on Limited Releases | `Biometrics Bot Lab Mandatory Gate` |
 | `5691` | **Men’s & Women’s Designer Apparel** | `0.41` | High Resale | Moderate | Reshipping Freight-Forwarder Address Fraud | `Geo + Address Velocity Screening` |
 | `5712` | **Furniture, Home Furnishings & Equipment** | `0.29` | Low (Bulky) | Low | VISA-13.1 Delayed Delivery Disputes | `FRICTIONLESS_APPROVE + Delivery Proof` |
-| `5200` | **Home Supply Warehouse Stores** | `0.36` | Moderate (Power Tools) | Moderate | Contractor Account Takeover & High-Value Tool Pickup | `Balanced Bandit Step-Up > $1,200` |
+| `5200` | **Home Supply Warehouse Stores** | `0.36` | Moderate (Power Tools) | Moderate | Contractor Account Takeover & High-Value Tool Pickup | `Balanced Bandit Step-Up > ₹1,200` |
 | `5251` | **Hardware & Industrial Supply** | `0.28` | Low-Moderate | Low | Commercial Card Misuse | `FRICTIONLESS_APPROVE` |
 | `5942` | **Book Stores & Academic Publishing** | `0.15` | Low | Low | Digital Textbook Resale Fraud | `FRICTIONLESS_APPROVE` |
 | `5945` | **Hobby, Toy, Collectibles & Trading Card Shops** | `0.46` | High Secondary Market | Moderate-High | Graded Collectible Speculation & Bot Checkout | `Biometrics + 3DS on High Tickets` |
-| `5941` | **Sporting Goods & Outdoor Gear** | `0.33` | Moderate | Low-Moderate | High-Ticket E-Bike & Golf Club CNP Fraud | `Balanced Step-Up > $1,000` |
+| `5941` | **Sporting Goods & Outdoor Gear** | `0.33` | Moderate | Low-Moderate | High-Ticket E-Bike & Golf Club CNP Fraud | `Balanced Step-Up > ₹1,000` |
 | `5977` | **Cosmetic & Luxury Fragrance Retailers** | `0.42` | High Compact Resale | Moderate | Organized Retail Crime Online Reshipping | `GraphSAGE Device Degree Screening` |
 | `5947` | **Gift, Card, Novelty & Souvenir Shops** | `0.57` | High Gift-Card | High | Stored-Value Card Laundering & Smurf Splits | `DNA Smurf Band Surveillance` |
 | `5948` | **Luggage & Luxury Leather Goods** | `0.47` | High Resale | Moderate | Cross-Border Express Shipping ATO | `3DS2 Biometric Step-Up` |
@@ -3426,7 +3427,7 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | `8111` | **Legal Services & Attorneys** | `0.21` | Retainer Escrow | Low-Moderate | High-Ticket Retainer Disputes (VISA-13.3) | `Multimodal Engagement Letter Audit` |
 | `8220` | **Colleges, Universities & Professional Tuition** | `0.19` | High Ticket | Low-Moderate | Cross-Border Tuition Payment Processing | `Frictionless with Verified Payer` |
 | `8299` | **Online Education, Bootcamps & Coaching** | `0.49` | Digital Course | Moderate | VISA-13.3 Quality Disputes & Refund Abuse | `Balanced Bandit Step-Up` |
-| `8398` | **Charitable & Social Service Organizations** | `0.51` | Zero Resale (Probe Hub) | Low (Extreme Probe Risk) | Primary Global Target for $1.00 Stolen-Card Testing Pings | `Token Bucket + DNA PROBE_PING Tracker` |
+| `8398` | **Charitable & Social Service Organizations** | `0.51` | Zero Resale (Probe Hub) | Low (Extreme Probe Risk) | Primary Global Target for ₹1.00 Stolen-Card Testing Pings | `Token Bucket + DNA PROBE_PING Tracker` |
 | `8641` | **Civic, Social & Fraternal Associations** | `0.20` | Zero Resale | Low | Annual Dues & Event Registrations | `FRICTIONLESS_APPROVE` |
 | `8699` | **Membership Organizations — Professional Societies** | `0.18` | Zero Resale | Low | Low-Friction Recurring Renewals | `FRICTIONLESS_APPROVE` |
 | `8999` | **Professional Services — Engineering & Architecture** | `0.34` | B2B Milestone | Moderate | Invoice Tampering & Scope Dispute Representments | `Multimodal PDF Invoice Verification` |
@@ -3455,9 +3456,9 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | Hyperparameter / Constant | Production Default | Safe Tuning Range | Engineering & Risk Trade-Off |
 | :--- | :---: | :---: | :--- |
 | `SEQUENCE_WINDOW_L` | `8 events` | `4 – 16` | Balances sub-millisecond attention latency with sufficient horizon to capture probe + warmup + burst motifs. |
-| `PROBE_MAX_USD` | `$5.00` | `$1.00 – $10.00` | Upper ticket ceiling classifying micro-authorizations as potential CVV validity probes. |
-| `SMURF_BAND_MIN / MAX` | `$790 / $960` | `$750 – $999` | Detects intentional structuring hugging 5%–21% below standard $1,000 deterministic escalation thresholds. |
-| `BURST_MIN_USD` | `$1,400` | `$900 – $3,000` | Threshold above which a post-probe or post-switch ticket elevates sequence burst risk sharply. |
+| `PROBE_MAX_USD` | `₹5.00` | `₹1.00 – ₹10.00` | Upper ticket ceiling classifying micro-authorizations as potential CVV validity probes. |
+| `SMURF_BAND_MIN / MAX` | `₹790 / ₹960` | `₹750 – ₹999` | Detects intentional structuring hugging 5%–21% below standard ₹1,000 deterministic escalation thresholds. |
+| `BURST_MIN_USD` | `₹1,400` | `₹900 – ₹3,000` | Threshold above which a post-probe or post-switch ticket elevates sequence burst risk sharply. |
 | `ENTROPY_ALERT_CUTOFF` | `0.45 H` | `0.35 – 0.55` | Below this threshold, inter-arrival spacing is classified as abnormally robotic or coordinated. |
 | `SOFTMAX_TEMP_SCALE` | `1.0` | `0.6 – 1.5` | Controls sharpness of self-attention distribution across the 8-cell Inspector heatmap. |
 
@@ -3489,7 +3490,7 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 | `RIDGE_LAMBDA_GAMMA` | `1.0` | `0.5 – 5.0` | L2 regularization ensuring positive-definite invertibility of A_a across cold-start arms. |
 | `APPETITE_DEFAULT` | `50 (Balanced)` | `0 – 100` | Institutional default balancing ~73.5% frictionless approval with <0.9% false declines. |
 | `STEPUP_ABANDONMENT_COST` | `6.5% drop` | `3% – 12%` | Empirical checkout abandonment cost modeled when invoking 3DS biometric verification. |
-| `CHARGEBACK_FEE_MULTIPLIER` | `1.35× ticket` | `1.1× – 2.0×` | Accounts for principal loss plus network dispute fees ($15–$25) and operational analyst triage cost. |
+| `CHARGEBACK_FEE_MULTIPLIER` | `1.35× ticket` | `1.1× – 2.0×` | Accounts for principal loss plus network dispute fees (₹15–₹25) and operational analyst triage cost. |
 
 ## 🖱️ K.4 Behavioral Biometrics Neuromotor Kinematics & Angular Curvature Entropy
 
@@ -3566,7 +3567,7 @@ Institutional banks deploying Deep Learning (Transformers, GraphSAGE) and Reinfo
 - **🚀 Zero `backdrop-filter` Blur Directly Over Live WebGL Canvases:** Compositing CSS backdrop blurs atop rapidly updating WebGL framebuffers forces costly GPU readbacks on Chromium/Safari. All 3D Spatial HUD overlays use high-contrast translucent `rgba(13, 18, 28, 0.88)` fills with crisp 1px neon borders instead, preserving silky 60 FPS orbit fluidity.
 - **🚀 Zoom-Adaptive Level-of-Detail (LoD) Typography:** Rendering 110 simultaneous text labels creates an unreadable soup and stalls font rasterization. Labels are drawn exclusively for active SCC rings, hovered/selected entities + their 1-hop neighbors, or when camera zoom exceeds `1.8x`.
 - **🚀 Strict `68px` Top Viewport Safe-Zone:** Force-directed node coordinates and initial camera framing reserve a `68px` upper safe-zone inside the 2D graph canvas so no entity node or radar ping ever slides underneath the top segmented mode switcher or filter controls.
-- **🚀 Tabular Monospace Numerals (`tabular-nums`) Everywhere:** Every currency amount (`$148.50`), latency readout (`31.8ms`), Snowflake ID, Kafka offset, PSI score (`0.27`), and attention percentage (`34%`) uses `JetBrains Mono` with `font-variant-numeric: tabular-nums` so streaming ticks never cause distracting horizontal layout jitter.
+- **🚀 Tabular Monospace Numerals (`tabular-nums`) Everywhere:** Every currency amount (`₹148.50`), latency readout (`31.8ms`), Snowflake ID, Kafka offset, PSI score (`0.27`), and attention percentage (`34%`) uses `JetBrains Mono` with `font-variant-numeric: tabular-nums` so streaming ticks never cause distracting horizontal layout jitter.
 
 ## 🔊 L.3 Web Audio API Acoustic Alert Synthesis Specification (`src/ui/acousticAlerts.ts`)
 
@@ -3600,7 +3601,7 @@ Enterprise acquiring banks and real-time settlement rails (FedNow, SEPA Instant,
 | :--- | :--- | :--- | :--- |
 | `pacs.008 / GrpHdr / MsgId` | Unique interbank group message identifier | `tx.snowflakeId` (64-bit monotonic string) | Globally unique across all 32 datacenters × 32 worker pods without DB lock contention |
 | `pacs.008 / CdtTrfTxInf / PmtId / EndToEndId` | Originator-to-beneficiary immutable idempotency token | `tx.idempotencyKey` | Enforces exact-once settlement across 50x network retry storms |
-| `pacs.008 / CdtTrfTxInf / IntrBkSttlmAmt` | Interbank settlement amount & ISO-4217 currency | `tx.amountCents / 100` (`USD` exact minor-unit cents) | Zero IEEE-754 floating-point penny rounding drift |
+| `pacs.008 / CdtTrfTxInf / IntrBkSttlmAmt` | Interbank settlement amount & ISO-4217 currency | `tx.amountCents / 100` (`INR` exact minor-unit cents) | Zero IEEE-754 floating-point penny rounding drift |
 | `pacs.008 / CdtTrfTxInf / Dbtr / Id` | Debtor (originating cardholder / funding account) | `tx.cardholderId` (`CH-xxxx`) | Indexed directly into 2D Forensic Graph & 8-Step Transaction DNA Transformer |
 | `pacs.008 / CdtTrfTxInf / Cdtr / Id` | Creditor (acquiring merchant beneficiary) | `tx.merchantId` (`M-xxxx`) + ISO-18245 `tx.mcc` | Cross-verified against GraphSAGE 2-hop merchant chargeback rate |
 | `pacs.008 / CdtTrfTxInf / RmtInf / Ustrd` | Unstructured remittance & risk disposition trace | `tx.status` + `tx.reasonCode` + `merkleRootHash.slice(0,16)` | Links settlement instruction cryptographically to double-entry Merkle commitment |
@@ -3645,15 +3646,15 @@ Every mathematical invariant, distributed primitive, physics constraint, and Dee
 | `src/engine/engine.test.ts` | **Tarjan SCC, PageRank & BFS shortest path forensics** | Detects injected wash-trading cycles, diffuses PageRank risk, and computes exact minimum-hop BFS paths. |
 | `src/engine/engine.test.ts` | **Isolation Forest + XGBoost SHAP risk scoring** | Scores impossible travel and high-MCC anomalies above escalation thresholds with additive SHAP attributions. |
 | `src/engine/ruleEngine.test.ts` | **Deterministic symbolic policy AST compiler** | Parses natural-language fraud policies into structured JSON AST conditions and enforcement actions. |
-| `src/engine/ruleEngine.test.ts` | **5,000-event historical backtester accuracy** | Evaluates compiled rules across 5,000 events computing exact Caught Fraud $, Precision, Recall, and FPR %. |
+| `src/engine/ruleEngine.test.ts` | **5,000-event historical backtester accuracy** | Evaluates compiled rules across 5,000 events computing exact Caught Fraud ₹, Precision, Recall, and FPR %. |
 | `src/engine/ruleEngine.test.ts` | **Counterfactual "What-If" boundary solver** | Computes exact feature perturbation deltas needed to flip `AUTO_SETTLE` / `3DS` / `ESCROW_HOLD`. |
-| `src/ui/graphPhysics.test.ts` | **Micro-node logarithmic radius scaling (`4.5–9px`)** | Guarantees crisp micro-nodes without giant overlapping blobs across multi-order-of-magnitude USD volumes. |
+| `src/ui/graphPhysics.test.ts` | **Micro-node logarithmic radius scaling (`4.5–9px`)** | Guarantees crisp micro-nodes without giant overlapping blobs across multi-order-of-magnitude INR volumes. |
 | `src/ui/graphPhysics.test.ts` | **Zoom-adaptive Level-of-Detail (LoD) label filter** | Suppresses default label soup and reveals pills strictly on SCC rings, hover/selection + 1-hop, or zoom > 1.8x. |
 | `src/ui/graphPhysics.test.ts` | **68px top HUD safe-zone & collision padding** | Prevents force-directed layout nodes from overlapping the top overlay controls or neighboring nodes. |
 | `src/ui/graphPhysics.test.ts` | **Curved Bezier edge separation & flow particles** | Separates bidirectional wash-trading loops cleanly with smooth animated directional particles. |
-| `src/engine/deepMlEngine.test.ts` | **Transaction DNA Transformer attention simplex & smurf detection** | Verifies 8 chronological events, `Σ attentionWeights === 1.0`, probe-to-burst detection, and `$790–$950` smurfing alert. |
+| `src/engine/deepMlEngine.test.ts` | **Transaction DNA Transformer attention simplex & smurf detection** | Verifies 8 chronological events, `Σ attentionWeights === 1.0`, probe-to-burst detection, and `₹790–₹950` smurfing alert. |
 | `src/engine/deepMlEngine.test.ts` | **Inductive GraphSAGE 2-hop latent manifold separation** | Confirms SCC/high-risk entities project into `FRAUD_MANIFOLD` with accurate `twoHopNeighborRisk` and `sharedDeviceDegree`. |
-| `src/engine/deepMlEngine.test.ts` | **Contextual Bandit (LinUCB) Risk Appetite trade-off shift** | Proves moving Risk Appetite from Growth (`15`) to Strict (`90`) decreases frictionless % and raises prevented fraud $. |
+| `src/engine/deepMlEngine.test.ts` | **Contextual Bandit (LinUCB) Risk Appetite trade-off shift** | Proves moving Risk Appetite from Growth (`15`) to Strict (`90`) decreases frictionless % and raises prevented fraud ₹. |
 | `src/engine/deepMlEngine.test.ts` | **Behavioral Biometrics Human vs. Headless Bot separation** | Proves organic curved trajectories + variable typing score Human while linear jumps + `12ms` typing trigger `HEADLESS_BOT_DETECTED`. |
 | `src/engine/deepMlEngine.test.ts` | **MLOps PSI Concept Drift & Audited Shadow Promotion** | Verifies `Amount` PSI spikes under `ADVERSARIAL_SMURFING` and `promoteChallenger` atomically swaps Champion with an immutable log entry. |
 
@@ -3668,8 +3669,8 @@ Every mathematical invariant, distributed primitive, physics constraint, and Dee
 - **🔹 Scaled Dot-Product Self-Attention:** Core Transformer mechanism weighting every historical transaction step $i$ against the current query event via $\operatorname{softmax}(Q K^\top / \sqrt{d_k})$, illuminating exact causal fraud motifs in the Inspector heatmap.
 - **🔹 Transaction DNA Sequence:** AegisPay’s chronologically ordered 8-event behavioral window per cardholder capturing amount rhythm, inter-arrival timing, MCC transitions, and device lineage.
 - **🔹 Inter-Arrival Time Entropy ($H(\Delta t)$):** Normalized Shannon entropy of time gaps between consecutive authorizations; drops sharply beneath `0.45 H` when scripts or smurfing syndicates execute metronomic or rapid-fire bursts.
-- **🔹 Probe-to-Burst Motif:** Two-phase card-testing sequence where an attacker issues a `$0.50–$5.00` micro-authorization (`PROBE_PING`) to verify PAN/CVV liveness seconds before launching a `$1,400+` liquidation purchase (`BURST_SPIKE`).
-- **🔹 Adversarial Smurfing (Threshold-Splitting):** Structuring attack breaking a large illicit transfer into multiple sub-threshold authorizations (`$790–$950`) spaced seconds apart to evade `$1,000` single-transaction rules.
+- **🔹 Probe-to-Burst Motif:** Two-phase card-testing sequence where an attacker issues a `₹0.50–₹5.00` micro-authorization (`PROBE_PING`) to verify PAN/CVV liveness seconds before launching a `₹1,400+` liquidation purchase (`BURST_SPIKE`).
+- **🔹 Adversarial Smurfing (Threshold-Splitting):** Structuring attack breaking a large illicit transfer into multiple sub-threshold authorizations (`₹790–₹950`) spaced seconds apart to evade `₹1,000` single-transaction rules.
 - **🔹 Amount Acceleration Ratio ($\rho_{\text{accel}}$):** Ratio comparing a cardholder’s trailing 4-event average spend against their earlier 4-event baseline, isolating sudden account-takeover liquidation spikes.
 - **🔹 Inductive GraphSAGE:** Graph Neural Network architecture ("Sample and Aggregate") that learns neighborhood aggregation weights capable of generating embeddings for brand-new unseen nodes without retraining the full graph.
 - **🔹 Transductive Graph Learning:** Legacy graph embedding paradigm (e.g., spectral GCN, DeepWalk) tied to a fixed static adjacency matrix, failing on real-time newly registered payment accounts.
@@ -3681,7 +3682,7 @@ Every mathematical invariant, distributed primitive, physics constraint, and Dee
 - **🔹 Disjoint LinUCB:** Linear Upper Confidence Bound bandit algorithm maintaining separate regularized linear reward estimators $\hat{\theta}_a = A_a^{-1} b_a$ and confidence ellipsoids per checkout action arm.
 - **🔹 Exploration–Exploitation Trade-Off:** Balancing proven low-friction policies on known retail segments against controlled confidence-bounded exploration on newly onboarded merchants and BIN ranges.
 - **🔹 False-Decline Paradox:** Empirical payments economics phenomenon where erroneously declining legitimate VIP shoppers costs merchants 5×–12× more in lost lifetime revenue than prevented chargeback principal.
-- **🔹 Pareto Risk–Revenue Frontier:** Curve of non-dominated operating points traced by AegisPay’s Business Risk Appetite Slider (`0–100`) trading off `Net Retained Revenue ($)` against `Fraud Loss Prevented ($)`.
+- **🔹 Pareto Risk–Revenue Frontier:** Curve of non-dominated operating points traced by AegisPay’s Business Risk Appetite Slider (`0–100`) trading off `Net Retained Revenue (₹)` against `Fraud Loss Prevented (₹)`.
 - **🔹 Frictionless Approval (`FRICTIONLESS_APPROVE`):** Bandit Arm 0 clearing low-risk transactions with zero 3DS challenge or payout hold to maximize checkout conversion.
 - **🔹 3DS Biometric Step-Up (`3DS_BIOMETRIC_STEPUP`):** Bandit Arm 1 invoking EMV 3-D Secure v2.2 biometric authentication (FaceID/TouchID/FIDO2) on ambiguous boundary transactions, neutralizing stolen cards while preserving legitimate buyers.
 - **🔹 Escrow Micro-Hold (`ESCROW_MICRO_HOLD`):** Bandit Arm 2 settling funds into a segregated Risk Escrow liability account rather than immediate merchant payout, stopping smurfing liquidation before T+1 review.
@@ -3693,10 +3694,10 @@ Every mathematical invariant, distributed primitive, physics constraint, and Dee
 - **🔹 Keystroke Flight Time:** Inter-key latency in milliseconds between consecutive `keydown` events; automated scripts injecting fixed `12ms` delays exhibit unnaturally tiny standard deviation (`< 6ms`).
 - **🔹 Headless Browser Automation:** Programmatic checkout execution via Playwright, Puppeteer, Selenium, or CDP stealth drivers detected live inside AegisPay’s Bot & Session Check.
 - **🔹 Additive SHAP (SHapley Additive exPlanations):** Game-theoretic feature attribution decomposing every ensemble risk score into exact positive/negative per-feature contributions summing to the prediction delta.
-- **🔹 Counterfactual "What-If" Explanation:** Interactive boundary solver showing the minimum concrete feature change (e.g., reducing velocity by `4 tx/hr` or ticket by `$800`) required to flip a risk decision.
+- **🔹 Counterfactual "What-If" Explanation:** Interactive boundary solver showing the minimum concrete feature change (e.g., reducing velocity by `4 tx/hr` or ticket by `₹800`) required to flip a risk decision.
 - **🔹 Isolation Forest:** Unsupervised tree-ensemble anomaly detector isolating rare payment outliers via shorter random-partition path lengths, paired with supervised XGBoost in AegisPay’s real-time ensemble.
 - **🔹 Population Stability Index (PSI):** Symmetric Jeffreys divergence metric measuring live feature distribution drift against locked training baselines (`<0.10` Emerald, `0.10–0.24` Amber, `>=0.25` Crimson).
-- **🔹 Concept Drift vs. Covariate Shift:** Covariate shift alters input feature distributions $P(X)$ (e.g., ticket amounts clustering at `$850`), while concept drift alters the fraud boundary $P(Y|X)$ as adversaries invent novel evasion tactics.
+- **🔹 Concept Drift vs. Covariate Shift:** Covariate shift alters input feature distributions $P(X)$ (e.g., ticket amounts clustering at `₹850`), while concept drift alters the fraud boundary $P(Y|X)$ as adversaries invent novel evasion tactics.
 - **🔹 Shadow Mode Deployment:** Non-blocking MLOps evaluation architecture mirroring 100% of live production traffic to a Challenger model (`v3.0`) to verify Precision, Recall, FPR, and p99 latency risk-free before cutover.
 - **🔹 Champion–Challenger Promotion:** Atomic pointer swap elevating a proven Shadow Challenger into active production while preserving the retired Champion in warm rollback standby with an immutable audit log.
 - **🔹 Neuro-Symbolic AI:** Hybrid paradigm fusing neural language understanding (Gemini `responseSchema` policy compiler) with deterministic symbolic execution (JSON AST rule engine + 5,000-event backtester).
@@ -3761,8 +3762,8 @@ Every mathematical invariant, distributed primitive, physics constraint, and Dee
 - **🔹 Visa Acquirer Monitoring Program (VAMP):** Consolidated Visa fraud and dispute monitoring threshold penalizing acquirers whose portfolio fraud-to-sales basis points exceed strict institutional caps.
 - **🔹 Mastercard Excessive Chargeback Program (ECP):** Mastercard risk governance tier monitoring merchant dispute ratios and mandating strict containment policies when thresholds are breached.
 - **🔹 Regulation E (Reg E):** U.S. consumer electronic fund transfer protection rule imposing strict liability and rapid remediation deadlines for unauthorized or duplicate debits.
-- **🔹 Suspicious Activity Report (SAR):** Mandatory FinCEN / AML regulatory filing triggered when structured smurfing (`$790–$950` splits) or circular wash-trading patterns are uncovered.
-- **🔹 Human-in-the-Loop (HITL) Governance:** Operational control requiring authenticated human risk analysts to review and approve high-dollar escalations or override bounded-autonomy AI recommendations.
+- **🔹 Suspicious Activity Report (SAR):** Mandatory FinCEN / AML regulatory filing triggered when structured smurfing (`₹790–₹950` splits) or circular wash-trading patterns are uncovered.
+- **🔹 Human-in-the-Loop (HITL) Governance:** Operational control requiring authenticated human risk analysts to review and approve high-rupee escalations or override bounded-autonomy AI recommendations.
 - **🔹 Chaos Engineering:** Disciplined injection of real-world faults (50x duplicate storms, shard failovers, collusion rings, adversarial smurfing, headless bots) to empirically prove system resilience.
 - **🔹 Mean Time to Detect (MTTD):** Elapsed milliseconds from attack onset to automated system alert—driven sub-second in AegisPay via streaming Tarjan SCC, DNA Transformer, and PSI monitors.
 - **🔹 Mean Time to Recover (MTTR):** Elapsed duration to neutralize an incident or restore degraded infrastructure—sub-5ms automatic failover on Consistent Hash shards and one-click Shadow Challenger promotion.
@@ -3775,7 +3776,7 @@ Every mathematical invariant, distributed primitive, physics constraint, and Dee
 - **🔹 Chargeback Representment:** Formal evidence-backed rebuttal submitted by an acquiring institution to recover disputed funds from the issuing bank.
 - **🔹 Friendly Fraud (First-Party Misuse):** Dispute filed by the genuine cardholder claiming an authorized purchase was unrecognized or fraudulent—combated via CE 3.0 device/biometric lineage.
 - **🔹 Account Takeover (ATO):** Unauthorized hijack of a legitimate customer’s credentials or session token, exposed rapidly via mid-sequence `DEVICE_SWITCH` and `BURST_SPIKE` attention spikes.
-- **🔹 Card Testing (PAN Enumeration):** High-velocity low-dollar probing against low-friction merchants (charities, fuel pumps, digital micro-goods) to validate stolen card dumps prior to liquidation.
+- **🔹 Card Testing (PAN Enumeration):** High-velocity low-rupee probing against low-friction merchants (charities, fuel pumps, digital micro-goods) to validate stolen card dumps prior to liquidation.
 - **🔹 BIN Attack:** Automated brute-force enumeration of card numbers sharing a common 6–8 digit Bank Identification Number, mitigated via Token Bucket velocity caps.
 - **🔹 Money Mule Account:** Complicit or coerced bank/card account receiving illicit proceeds and forwarding them onward inside a layered wash-trading ring.
 - **🔹 Residential Proxy Exit Cluster:** Compromised consumer home routers rented by fraudsters to mask datacenter botnets behind domestic `/24` IP subnets—caught via subnet fanout & biometrics.
@@ -4042,7 +4043,7 @@ Follow these simple steps after signing in with **User ID: `001`** and **Passwor
 1. Click the **`ISO 8583 Wire`** button on the bottom bar (or click **`ISO 8583`** inside the Right Inspector panel).
 2. A collapsible bottom drawer opens showing three synchronized panes:
    - **Left Pane (`RAW HEX WIRE`):** Full hexadecimal wire dump with byte offsets (`0000:`, `0010:`, ...), ASCII preview, **64-bit Primary Bitmap (16 hex)**, and **64-bit Secondary Bitmap (16 hex)** where bit 1 automatically signals secondary bitmap presence.
-   - **Center Pane (`DECODED FINANCIAL ELEMENTS`):** Live parsed ISO 8583 fields including **`DE-3` Processing Code**, **`DE-4` Transaction Amount**, **`DE-7` Transmission Date/Time**, **`DE-11` STAN**, **`DE-18` MCC**, **`DE-32` Acquirer ID**, **`DE-38` Authorization ID**, **`DE-39` Response Code** (`00` Approved, `05` Escrow Hold, `65` 3DS Step-Up, `91` Minority Partition Halted, `94` Idempotent Replay), **`DE-49` Currency (`840` USD)**, **`DE-70` Network Management Code**, and **`DE-128` 64-bit MAC**.
+   - **Center Pane (`DECODED FINANCIAL ELEMENTS`):** Live parsed ISO 8583 fields including **`DE-3` Processing Code**, **`DE-4` Transaction Amount**, **`DE-7` Transmission Date/Time**, **`DE-11` STAN**, **`DE-18` MCC**, **`DE-32` Acquirer ID**, **`DE-38` Authorization ID**, **`DE-39` Response Code** (`00` Approved, `05` Escrow Hold, `65` 3DS Step-Up, `91` Minority Partition Halted, `94` Idempotent Replay), **`DE-49` Currency (`356` INR)**, **`DE-70` Network Management Code**, and **`DE-128` 64-bit MAC**.
    - **Right Pane (`JSON REST PAYLOAD`):** The exact matching JSON REST API payload rendered side-by-side.
 3. Toggle between **`MTI 0200 Req`** (Acquirer Authorization Request) and **`MTI 0210 Resp`** (Issuer Authorization Response), or pick any recent live transaction from the dropdown selector.
 4. Click **`Collapse ✕`** at any time to tuck the drawer away cleanly.
@@ -4102,3 +4103,44 @@ Follow these simple steps after signing in with **User ID: `001`** and **Passwor
 
 ### 📌 ADR-020: Stateful Rolling-Window Redis Hit & Producer-Consumer Kafka Lag Physics (`Accepted`)
 **Rationale:** Static mock telemetry hides saturation trends and breaks operator trust. Modeling Redis hit ratio over a genuine rolling lookup window and integrating Kafka lag from live TPS ingress versus healthy-shard consumer capacity makes every gauge react authentically to real traffic and chaos events.
+
+---
+
+# 🛡️ Volume V: 3D Hacker Defense Simulation, Rupee (₹) Standardization & Frontier Quantum/Math Lab (v4.0)
+
+AegisPay v4.0 standardizes the entire financial operating system on **Indian Rupees (`₹` / `INR`, ISO-4217 `356`, `en-IN` grouping)** and introduces two major real-time visualization and mathematical defense engines: the interactive **3D Hacker Defense Arena** and the **Frontier Quantum & Math Lab**.
+
+---
+
+## 🇮🇳 V.1 Indian Rupee (`₹` / `INR`) Financial Standardization
+
+All user-facing telemetry, ACID double-entry journal postings, ISO 8583 `DE-49` currency fields (`356`), rule-builder policies, dispute forensics, and prevented-loss counters operate natively in **Indian Rupees (`₹`)**:
+- **Numeric Locale Formatting:** All currency readouts use `en-IN` digit grouping (`₹4,87,34,089`, `₹1,500.00`) inside tabular `JetBrains Mono` readouts.
+- **ISO 8583 & Ledger Integration:** Live gateway authorizations emit `currency: 'INR'` and `DE-49 = 356` while preserving backward-compatible parsing for multi-currency test fixtures.
+
+---
+
+## 🛡️ V.2 3D Hacker Defense Simulation & Payment Wall
+
+Accessible directly from the **Hacker Defense** view in the left navigation rail:
+- **Interactive 3D Payment Tunnel (`Three.js`):** Renders a live 3D simulation showing **Human Cardholder (`₹` Card Payment)** → **Cyber Hacker Terminal (live hijack attempt)** → **AI Volt Wall Shield (perimeter firewall barrier)** → **Bank Vault (`ACID` Shard Escrow)** → **Merchant Settlement Node**, complete with orbit camera controls and directional flow arrows.
+- **Autonomous Attack & Sound Engine:** Periodically simulates cyber intrusions (Credential Stuffing, Card-Testing Bursts, Man-in-the-Middle, Distributed Botnets), raises the glowing Volt Wall Shield, deflects malicious payloads, logs saved Rupees (`₹`), and triggers synthesized perimeter alerts when unmuted.
+- **Live Telemetry & Threat Intel:** Combines real-time threat velocity / interception charts, saved-Rupee counters, and an external threat intelligence feed widget inside the defense console.
+
+---
+
+## ⚛️ V.3 Frontier Quantum & Math Lab (`src/engine/frontierMath.ts`, `frontierLabView.ts`)
+
+Launchable at any time from the **`Frontier Math Lab`** mode switcher in the top header bar or the left navigation rail, running **5 quantitative mathematical engines** with true **60 FPS `requestAnimationFrame` procedural animations**:
+
+| Module | Mathematical Formulation | Interactive & Animated Surface |
+| :--- | :--- | :--- |
+| **1. Ollivier-Ricci Curvature Engine** | $\kappa(x, y) = 1 - W_1(\mu_x, \mu_y) / d(x,y)$ (Jaccard/Wasserstein neighborhood overlap) | Toggle **`Ricci Curvature Lens`** on the 2D Payment Network: negative-curvature ($\kappa < -0.15$) collusion bridges pinch inward along sinusoidal tension curves with pulsing ultraviolet-to-crimson rings and accelerating energy packets |
+| **2. Adversarial Nash Equilibrium War-Game** | 2-player zero-sum stochastic game solved via **Fictitious Play** every 250ms converging to minimax $V^*$ | **60 FPS Phase-Space Trajectory Orbit** (comet particle spiraling toward the Nash attractor) + spring-lerped **3×3 Live Payoff Matrix Heatmap** + **`Unleash Adaptive Red-Team`** perturbation |
+| **3. Spectral FFT Financial Sonar** | 128-sample sliding window processed with **Radix-2 Cooley–Tukey FFT** | **#00F0FF EKG Oscilloscope Waveform** + **60 FPS Scrolling Waterfall Spectrogram** + **`Inject Periodic Botnet Pulse`** (4Hz card-testing harmonics + mute-aware sonar ping) |
+| **4. Pearl's `do(X)` Structural Causal DAG** | 6-node SCM comparing passive conditioning $P(Y \mid X)$ vs. causal intervention $P(Y \mid do(X))$ | **Interactive 6-Node Causal DAG Canvas** with Bezier causal particles; click any upstream node (`do(HIGH/LOW)`) to fire an animated **laser scissor confounder pulse** |
+| **5. Post-Quantum Lattice Signer (`ML-DSA-65`)** | Module-LWE / CRYSTALS-Dilithium hybrid signature telemetry (`ECDSA + ML-DSA-65`, dim `6×5`, `2420`-byte sig) | **60 FPS 3D Hyper-Lattice Vector Cube** (`LatticeCubeCanvas.ts`) emitting ultraviolet shockwaves on settlements, integrated into both the **Frontier Math Lab** and the **Accounting Ledger** header banner |
+
+### 📌 ADR-021: Hybrid Post-Quantum Signing & Differential-Geometry Risk Lenses (`Accepted`)
+**Rationale:** Purely local statistical thresholds miss topological bottlenecks and periodic botnet frequencies, while classical ECDSA signatures remain exposed to future quantum "harvest-now, decrypt-later" attacks. Combining Ollivier-Ricci discrete geometry, Radix-2 spectral FFT, Pearl's `do(X)` causal intervention, and hybrid `ECDSA + ML-DSA-65` lattice signing prepares the AegisPay ledger and risk fabric for frontier adversaries without breaking existing ACID invariants.
+

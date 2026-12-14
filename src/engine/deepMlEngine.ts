@@ -100,11 +100,11 @@ export function computeTransactionDnaSequence(
     let mIdx = Math.floor(nextRand() * merchants.length);
 
     if (isSmurfMode && i >= needed - 4) {
-      amt = Number((795 + nextRand() * 145).toFixed(2)); // $795-$940 split below $1,000
+      amt = Number((795 + nextRand() * 145).toFixed(2)); // ₹795-₹940 split below ₹1,000
       stepSec = Math.round(14 + nextRand() * 12);
       mIdx = 3;
     } else if ((isCardTestMode || isRingCardholder) && i === needed - 2) {
-      amt = 1.0; // $1.00 card-test probe ping
+      amt = 1.0; // ₹1.00 card-test probe ping
       stepSec = 18;
       dev = 'DEV-001';
     } else if ((isCardTestMode || isRingCardholder) && i === needed - 1) {
@@ -170,7 +170,7 @@ export function computeTransactionDnaSequence(
   const recentAvg = recent.reduce((a, e) => a + e.amountUsd, 0) / Math.max(1, recent.length);
   const amountAcceleration = Number((recentAvg / Math.max(10, earlyAvg)).toFixed(2));
 
-  // Detect probe-to-burst ($0.50-$5.00 ping followed by >= $500 burst)
+  // Detect probe-to-burst (₹0.50-₹5.00 ping followed by >= ₹500 burst)
   let probeToBurstDetected = false;
   let probeIdx = -1;
   let burstIdx = -1;
@@ -187,7 +187,7 @@ export function computeTransactionDnaSequence(
     }
   }
 
-  // Detect threshold-splitting smurfing (>= 3 events in $780-$960 band just below $1,000)
+  // Detect threshold-splitting smurfing (>= 3 events in ₹780-₹960 band just below ₹1,000)
   const smurfIndices: number[] = [];
   finalEight.forEach((ev, idx) => {
     if (ev.amountUsd >= 780 && ev.amountUsd <= 965) {
@@ -269,11 +269,11 @@ export function computeTransactionDnaSequence(
   let explanation: string;
   if (smurfingSplitDetected) {
     const sumSplit = smurfIndices.reduce((acc, idx) => acc + finalEight[idx].amountUsd, 0);
-    explanation = `Coordinated Threshold-Splitting (Smurfing) detected: ${smurfIndices.length} rapid events between $790–$950 (cumulative $${sumSplit.toFixed(0)}) engineered just under $1,000 rules. Peak attention on Event #${peakAttentionIndex + 1} (${Math.round(weights[peakAttentionIndex] * 100)}%).`;
+    explanation = `Coordinated Threshold-Splitting (Smurfing) detected: ${smurfIndices.length} rapid events between ₹790–₹950 (cumulative ₹${sumSplit.toFixed(0)}) engineered just under ₹1,000 rules. Peak attention on Event #${peakAttentionIndex + 1} (${Math.round(weights[peakAttentionIndex] * 100)}%).`;
   } else if (probeToBurstDetected) {
-    explanation = `Probe-to-Burst attack sequence: Event #${probeIdx + 1} ($${finalEight[probeIdx].amountUsd.toFixed(2)} card-test ping) directly precedes high-value burst Event #${burstIdx + 1} ($${finalEight[burstIdx].amountUsd.toFixed(2)}), drawing peak temporal self-attention.`;
+    explanation = `Probe-to-Burst attack sequence: Event #${probeIdx + 1} (₹${finalEight[probeIdx].amountUsd.toFixed(2)} card-test ping) directly precedes high-value burst Event #${burstIdx + 1} (₹${finalEight[burstIdx].amountUsd.toFixed(2)}), drawing peak temporal self-attention.`;
   } else if (amountAcceleration >= 2.2) {
-    explanation = `Sudden velocity & amount acceleration (${amountAcceleration}x baseline spend) with inter-arrival entropy ${interArrivalEntropy.toFixed(2)}. Transformer head attends most strongly to Event #${peakAttentionIndex + 1} ($${finalEight[peakAttentionIndex].amountUsd.toFixed(2)}).`;
+    explanation = `Sudden velocity & amount acceleration (${amountAcceleration}x baseline spend) with inter-arrival entropy ${interArrivalEntropy.toFixed(2)}. Transformer head attends most strongly to Event #${peakAttentionIndex + 1} (₹${finalEight[peakAttentionIndex].amountUsd.toFixed(2)}).`;
   } else {
     explanation = `Nominal cardholder cadence (entropy ${interArrivalEntropy.toFixed(2)}, ${amountAcceleration}x spend ratio). Self-attention remains smoothly distributed across the 8-event window with peak weight on Event #${peakAttentionIndex + 1}.`;
   }
@@ -843,7 +843,7 @@ export class MlOpsGovernanceEngine {
   ): MlOpsGovernanceState {
     const window = transactions.slice(0, 28);
     // Baseline reference distributions (4 bins each)
-    const baseAmount = [0.22, 0.44, 0.24, 0.10]; // <$100, $100-$750, $750-$1000, >$1000
+    const baseAmount = [0.22, 0.44, 0.24, 0.10]; // <₹100, ₹100-₹750, ₹750-₹1000, >₹1000
     const baseGeo = [0.68, 0.22, 0.07, 0.03]; // <100, 100-500, 500-2000, >2000 km/h
     const baseEntropy = [0.10, 0.22, 0.46, 0.22]; // shared device / burst density
 
@@ -913,8 +913,8 @@ export class MlOpsGovernanceEngine {
         feature: 'Amount',
         psi: psiAmount,
         status: psiStatus(psiAmount),
-        liveMeanLabel: `$${Math.round(amtSum / n)}`,
-        baselineMeanLabel: '$412',
+        liveMeanLabel: `₹${Math.round(amtSum / n)}`,
+        baselineMeanLabel: '₹412',
       },
       {
         feature: 'Geo-Velocity',

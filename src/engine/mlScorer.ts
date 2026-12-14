@@ -147,7 +147,7 @@ export function scoreTransactionRisk(f: ScoringFeatures): MlScoreResult {
       feature: 'amount_anomaly',
       label: 'Ticket / Burst Pattern',
       contribution: Number((amountLogOdds * scale).toFixed(3)),
-      rawValue: `$${f.amountUsd.toFixed(2)}`,
+      rawValue: `₹${f.amountUsd.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     },
     {
       feature: 'scc_ring_membership',

@@ -55,26 +55,26 @@ export class TelemetryView {
       <section class="aegis-panel rounded-xl p-4 flex flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-semibold tracking-wide text-slate-100">OFFICIAL SYSTEM GPU &amp; CPU PAYMENT MONITOR</h2>
-            <p class="text-xs text-slate-400">Real-time host CPU utilization, WebGL/Graph GPU pipeline compute load, memory footprint &amp; payment TPS correlation</p>
+            <h2 class="text-sm font-semibold tracking-wide text-slate-100">SYSTEM SPEED, COMPUTER LOAD &amp; TRAFFIC MONITOR</h2>
+            <p class="text-xs text-slate-400">Live processor speed, graphics chip load, memory usage &amp; payments per second</p>
           </div>
           <div class="flex items-center gap-1.5 font-mono-num text-[11px]">
-            <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">OFFICIAL TELEMETRY</span>
-            <span class="px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/35">LIVE OS + GPU STREAM</span>
+            <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">LIVE MONITOR</span>
+            <span class="px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/35">LIVE SPEED</span>
           </div>
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 font-mono-num text-xs">
           <div class="bg-slate-950/80 border border-violet-500/30 rounded-lg px-3 py-2">
-            <div class="text-[10px] text-slate-400">CPU UTILIZATION</div>
+            <div class="text-[10px] text-slate-400">COMPUTER LOAD (CPU)</div>
             <div id="sys-cpu-val" class="text-base font-bold text-violet-300 mt-0.5">—%</div>
           </div>
           <div class="bg-slate-950/80 border border-cyan-500/30 rounded-lg px-3 py-2">
-            <div class="text-[10px] text-slate-400">GPU PIPELINE</div>
+            <div class="text-[10px] text-slate-400">GRAPHICS LOAD (GPU)</div>
             <div id="sys-gpu-val" class="text-base font-bold text-cyan-300 mt-0.5">—%</div>
           </div>
           <div class="bg-slate-950/80 border border-emerald-500/30 rounded-lg px-3 py-2">
-            <div class="text-[10px] text-slate-400">SYSTEM MEMORY</div>
+            <div class="text-[10px] text-slate-400">MEMORY USED</div>
             <div id="sys-mem-val" class="text-base font-bold text-emerald-300 mt-0.5">—%</div>
           </div>
           <div class="bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2">
@@ -82,11 +82,11 @@ export class TelemetryView {
             <div id="sys-cores-val" class="text-base font-bold text-slate-100 mt-0.5">—</div>
           </div>
           <div class="bg-slate-950/80 border border-slate-800 rounded-lg px-3 py-2">
-            <div class="text-[10px] text-slate-400">GPU FRAME TIME</div>
+            <div class="text-[10px] text-slate-400">3D DRAW TIME</div>
             <div id="sys-gpums-val" class="text-base font-bold text-cyan-200 mt-0.5">— ms</div>
           </div>
           <div class="bg-slate-950/80 border border-amber-500/30 rounded-lg px-3 py-2">
-            <div class="text-[10px] text-slate-400">MONITORED TPS</div>
+            <div class="text-[10px] text-slate-400">PAYMENTS / SEC</div>
             <div id="sys-tps-val" class="text-base font-bold text-amber-300 mt-0.5">—</div>
           </div>
         </div>
@@ -98,10 +98,10 @@ export class TelemetryView {
         <section class="aegis-panel rounded-xl p-4 xl:col-span-2 flex flex-col">
           <div class="flex items-center justify-between mb-2">
             <div>
-              <h2 class="text-sm font-semibold tracking-wide text-slate-100">LIVE STREAMING THROUGHPUT & ERROR RATE</h2>
-              <p class="text-xs text-slate-400">High-frequency ECharts progressive canvas across payment gateway ingress</p>
+              <h2 class="text-sm font-semibold tracking-wide text-slate-100">LIVE PAYMENT TRAFFIC &amp; ERROR RATE</h2>
+              <p class="text-xs text-slate-400">Live smooth chart showing payment speed every second</p>
             </div>
-            <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">60 FPS CANVAS</span>
+            <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">LIVE CHART</span>
           </div>
           <div id="chart-tps" class="w-full h-56"></div>
         </section>
@@ -109,8 +109,8 @@ export class TelemetryView {
         <section class="aegis-panel rounded-xl p-4 flex flex-col">
           <div class="flex items-center justify-between mb-2">
             <div>
-              <h2 class="text-sm font-semibold tracking-wide text-slate-100">CACHE & KAFKA LAG</h2>
-              <p class="text-xs text-slate-400">Redis idempotency hit ratio vs consumer lag</p>
+              <h2 class="text-sm font-semibold tracking-wide text-slate-100">DUPLICATE CHECK &amp; QUEUE DELAY</h2>
+              <p class="text-xs text-slate-400">Fast memory hit rate vs. waiting payment queue</p>
             </div>
           </div>
           <div id="chart-gauge" class="w-full h-56"></div>
@@ -120,8 +120,8 @@ export class TelemetryView {
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <section class="aegis-panel rounded-xl p-4 flex flex-col">
           <div class="mb-2">
-            <h2 class="text-sm font-semibold tracking-wide text-slate-100">API LATENCY HEATMAP (ms)</h2>
-            <p class="text-xs text-slate-400">Rolling p50 / p95 / p99 quantile buckets</p>
+            <h2 class="text-sm font-semibold tracking-wide text-slate-100">PAYMENT RESPONSE TIME (ms)</h2>
+            <p class="text-xs text-slate-400">How fast typical and slowest payments finish</p>
           </div>
           <div id="chart-heatmap" class="w-full h-52"></div>
         </section>
@@ -130,10 +130,10 @@ export class TelemetryView {
           <div>
             <div class="flex items-center justify-between mb-2">
               <div>
-                <h2 class="text-sm font-semibold tracking-wide text-slate-100">CONSISTENT HASHING SHARD RING</h2>
-                <p class="text-xs text-slate-400">64 virtual nodes/shard • click shard to test failover</p>
+                <h2 class="text-sm font-semibold tracking-wide text-slate-100">6-SERVER SAFETY RING</h2>
+                <p class="text-xs text-slate-400">Click any server below to test taking it offline and backup routing</p>
               </div>
-              <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">FNV-1A</span>
+              <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">6 SERVERS</span>
             </div>
             <div class="flex flex-col items-center gap-2.5 mt-2">
               <div id="hash-ring-svg" class="flex items-center justify-center"></div>
@@ -145,23 +145,23 @@ export class TelemetryView {
         <section class="aegis-panel rounded-xl p-4 flex flex-col justify-between gap-3">
           <div>
             <div class="flex items-center justify-between mb-2">
-              <h2 class="text-sm font-semibold tracking-wide text-slate-100">HYBRID RATE LIMITER</h2>
-              <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">TOKEN + WINDOW</span>
+              <h2 class="text-sm font-semibold tracking-wide text-slate-100">TRAFFIC FLOOD LIMITER</h2>
+              <span class="font-mono-num text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">SPAM GUARD</span>
             </div>
             <div id="rate-limiter-stats" class="grid grid-cols-2 gap-2 text-xs"></div>
           </div>
 
           <div class="border-t border-slate-800 pt-3">
             <div class="flex items-center justify-between mb-1.5">
-              <h3 class="text-xs font-semibold tracking-wide text-cyan-300">64-BIT SNOWFLAKE ID DECODER</h3>
-              <button type="button" id="btn-fill-latest-sf" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/25">Use Latest TX</button>
+              <h3 class="text-xs font-semibold tracking-wide text-cyan-300">PAYMENT ID INSPECTOR</h3>
+              <button type="button" id="btn-fill-latest-sf" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/25">Use Latest Payment</button>
             </div>
             <div class="flex gap-2 min-w-0">
-              <input id="snowflake-decode-input" type="text" placeholder="Enter 64-bit Snowflake ID..." class="flex-1 min-w-0 bg-slate-950/90 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400" />
-              <button type="button" id="btn-decode-sf" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/40 text-xs font-semibold shrink-0">Decode</button>
+              <input id="snowflake-decode-input" type="text" placeholder="Enter Payment ID..." class="flex-1 min-w-0 bg-slate-950/90 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono-num text-slate-100 focus:outline-none focus:border-cyan-400" />
+              <button type="button" id="btn-decode-sf" class="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/40 text-xs font-semibold shrink-0">Inspect</button>
             </div>
             <div id="snowflake-decode-result" class="mt-2 text-[11px] font-mono-num text-slate-300 bg-slate-950/75 border border-slate-800 rounded-lg p-2">
-              Click "Use Latest TX" or paste a 64-bit Snowflake ID to inspect bit-fields.
+              Click "Use Latest Payment" or paste a Payment ID to see its exact time and server.
             </div>
           </div>
         </section>
@@ -170,8 +170,8 @@ export class TelemetryView {
       <section class="aegis-panel rounded-xl p-4">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
-            <h2 class="text-sm font-semibold tracking-wide text-slate-100">KAFKA EVENT BUS STREAM</h2>
-            <p class="text-xs text-slate-400">Partitioned append-only event log across authorization, risk, SCC alerts & DLQ</p>
+            <h2 class="text-sm font-semibold tracking-wide text-slate-100">LIVE EVENT STREAM LOG</h2>
+            <p class="text-xs text-slate-400">Real-time record of approved payments, risk checks, scam alerts, and retries</p>
           </div>
           <div class="flex flex-wrap gap-1.5" id="kafka-topic-filters">
             ${['ALL', 'payments.authorized', 'risk.evaluated', 'fraud.ring.detected', 'disputes.arbitrated', 'dlq.retries']
@@ -434,7 +434,7 @@ export class TelemetryView {
               <span class="text-slate-400 shrink-0">P${ev.partition}:#${ev.offset}</span>
               <span class="text-slate-200 truncate">${escapeHtml(ev.payloadSummary)}</span>
             </div>
-            <span class="text-slate-500 text-[11px] shrink-0">${new Date(ev.timestamp).toLocaleTimeString('en-US', { hour12: false })}</span>
+            <span class="text-slate-500 text-[11px] shrink-0">${new Date(ev.timestamp).toLocaleTimeString('en-IN', { hour12: false })}</span>
           </div>
         `;
       })
