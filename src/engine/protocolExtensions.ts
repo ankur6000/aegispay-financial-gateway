@@ -113,6 +113,8 @@ export function mapStatusToIso39(status: TransactionEvent['status']): {
       return { code: '05', meaning: 'Do Not Honor (Risk Escrow Hold)' };
     case 'BLOCKED':
       return { code: '61', meaning: 'Exceeds Withdrawal / Rate Limit' };
+    case 'CARD_BLOCKED':
+      return { code: '59', meaning: 'Suspected Fraud — Card Auto-Blocked & Transaction Flagged' };
     case 'IDEMPOTENT_REPLAY':
       return { code: '94', meaning: 'Duplicate Transmission (Cached SETNX)' };
     case 'PARTITION_HALTED':

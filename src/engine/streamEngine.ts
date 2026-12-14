@@ -33,6 +33,7 @@ import {
   verifyZkpAttestation,
 } from './protocolExtensions.ts';
 import type {
+  BlockedCardRecord,
   ChaosScenario,
   ChargebackDossier,
   GraphEdgeData,
@@ -103,6 +104,8 @@ export class AegisStreamEngine {
   nodes = new Map<string, GraphNodeData>();
   edges = new Map<string, GraphEdgeData>();
   transactions: TransactionEvent[] = [];
+  flaggedTransactions: TransactionEvent[] = [];
+  blockedCards = new Map<string, BlockedCardRecord>();
   iso8583Frames: Iso8583WirePair[] = [];
   kafkaEvents: KafkaEventRecord[] = [];
   dossiers: ChargebackDossier[] = [];
@@ -558,6 +561,70 @@ export class AegisStreamEngine {
     };
   }
 
+  getMaskedCardNumber(cardholderId: string): string {
+    const digits = cardholderId.replace(/\D/g, '').padStart(4, '0').slice(-4);
+    const num = Number(digits) || 1;
+    const prefix = num % 2 === 0 ? '5412' : '4532';
+    return `${prefix} •••• •••• ${digits}`;
+  }
+
+  getCardholderDisplayName(cardholderId: string): string {
+    const node = this.nodes.get(cardholderId);
+    if (node?.label) {
+      return node.label.replace(/\s*\([^)]*\)\s*$/, '').trim() || cardholderId;
+    }
+    return cardholderId;
+  }
+
+  isCardBlocked(cardholderId: string): boolean {
+    return this.blockedCards.has(cardholderId);
+  }
+
+  getBlockedCards(): BlockedCardRecord[] {
+    return Array.from(this.blockedCards.values()).sort((a, b) => b.blockedAt - a.blockedAt);
+  }
+
+  getFlaggedTransactions(): TransactionEvent[] {
+    return this.flaggedTransactions.slice(0, 25);
+  }
+
+  blockCardManually(cardholderId: string, reason = 'Manual analyst card freeze'): BlockedCardRecord {
+    const existing = this.blockedCards.get(cardholderId);
+    if (existing) return existing;
+    const record: BlockedCardRecord = {
+      cardholderId,
+      cardholderName: this.getCardholderDisplayName(cardholderId),
+      maskedCardNumber: this.getMaskedCardNumber(cardholderId),
+      blockedAt: Date.now(),
+      reason,
+      triggerSnowflakeId: this.transactions.find((t) => t.cardholderId === cardholderId)?.snowflakeId ?? 'MANUAL-FREEZE',
+      triggerAmountCents: this.transactions.find((t) => t.cardholderId === cardholderId)?.amountCents ?? 0,
+      riskScore: this.nodes.get(cardholderId)?.propagatedRisk ?? 0.85,
+      flaggedCount: this.flaggedTransactions.filter((t) => t.cardholderId === cardholderId).length,
+      blockedAttemptsAfterFreeze: 0,
+      status: 'MANUALLY_BLOCKED',
+    };
+    this.blockedCards.set(cardholderId, record);
+    this.emitKafka(
+      'fraud.ring.detected',
+      cardholderId,
+      `CARD BLOCKED [${record.cardholderName} · ${record.maskedCardNumber}]: ${reason}`,
+    );
+    return record;
+  }
+
+  unblockCard(cardholderId: string): BlockedCardRecord | null {
+    const existing = this.blockedCards.get(cardholderId);
+    if (!existing) return null;
+    this.blockedCards.delete(cardholderId);
+    this.emitKafka(
+      'payments.authorized',
+      cardholderId,
+      `CARD UNBLOCKED [${existing.cardholderName} · ${existing.maskedCardNumber}]: Restored by Risk Analyst`,
+    );
+    return existing;
+  }
+
   recomputeForensics(): void {
     this.forensics = runGraphForensics(
       Array.from(this.nodes.values()),
@@ -594,6 +661,9 @@ export class AegisStreamEngine {
     dossier: ChargebackDossier | null;
     rateLimited: boolean;
     idempotentReplay: boolean;
+    cardAutoBlocked: boolean;
+    flagged: boolean;
+    blockedCard: BlockedCardRecord | null;
   } {
     const now = Date.now();
     const chId = params.cardholderId;
@@ -656,22 +726,83 @@ export class AegisStreamEngine {
       }
     }
 
+    const existingBlock = this.blockedCards.get(chId);
+    const maskedCardNumber = this.getMaskedCardNumber(chId);
+
+    // Determine whether this transaction is suspicious and should be flagged / auto-block the card
+    const isCriticalSuspicious =
+      !isMinorityPartitioned &&
+      (inRing ||
+        risk.ensembleRiskScore >= 0.78 ||
+        ruleOverrideStatus === 'ESCROW_HOLD' ||
+        (params.amountCents >= 500_000 && risk.ensembleRiskScore >= 0.55));
+    const isMediumSuspicious =
+      !isMinorityPartitioned &&
+      !isCriticalSuspicious &&
+      (risk.ensembleRiskScore >= 0.55 || ruleOverrideStatus === 'CHALLENGE_3DS' || !rl.allowed);
+
+    const shouldAutoBlockCard = Boolean(existingBlock || isCriticalSuspicious);
+    const flagged = Boolean(existingBlock || isCriticalSuspicious || isMediumSuspicious);
+    const flagSeverity: TransactionEvent['flagSeverity'] =
+      existingBlock || isCriticalSuspicious ? 'CRITICAL' : isMediumSuspicious ? 'HIGH' : null;
+
+    let flagReason: string | null = null;
+    if (existingBlock) {
+      flagReason = `Card ${maskedCardNumber} is already blocked — attempted charge declined automatically`;
+    } else if (isCriticalSuspicious) {
+      if (inRing) {
+        flagReason = `Fraud ring collusion detected (${Math.round(risk.ensembleRiskScore * 100)}% risk) — card auto-blocked`;
+      } else if (ruleOverrideStatus === 'ESCROW_HOLD') {
+        flagReason = `High-risk policy rule triggered (${Math.round(risk.ensembleRiskScore * 100)}% risk) — card auto-blocked`;
+      } else {
+        flagReason = `Suspicious transaction (${Math.round(risk.ensembleRiskScore * 100)}% fraud score) — card auto-blocked`;
+      }
+    } else if (isMediumSuspicious) {
+      flagReason = !rl.allowed
+        ? 'Velocity rate limit exceeded — transaction flagged'
+        : `Elevated risk score (${Math.round(risk.ensembleRiskScore * 100)}%) — flagged for 3DS verification`;
+    }
+
     const ledgerStatus: TransactionEvent['status'] = isMinorityPartitioned
       ? 'PARTITION_HALTED'
-      : !rl.allowed
-        ? 'BLOCKED'
-        : ruleOverrideStatus
-          ? ruleOverrideStatus
-          : inRing || risk.ensembleRiskScore >= 0.85
-            ? 'ESCROW_HOLD'
+      : shouldAutoBlockCard
+        ? 'CARD_BLOCKED'
+        : !rl.allowed
+          ? 'BLOCKED'
+          : ruleOverrideStatus
+            ? ruleOverrideStatus
             : risk.ensembleRiskScore >= 0.58
               ? 'CHALLENGE_3DS'
               : 'SETTLED';
 
     let replayed = false;
+    let newlyBlockedCardRecord: BlockedCardRecord | null = null;
     if (isMinorityPartitioned) {
       // Split-Brain Protection: safely halt writes routed to minority shards (2/6) so ledger never diverges
       this.minorityWritesHaltedCount += 1;
+    } else if (ledgerStatus === 'CARD_BLOCKED') {
+      // Auto-Block Card Defense: decline at issuer gate — zero funds debited from cardholder account
+      if (existingBlock) {
+        existingBlock.blockedAttemptsAfterFreeze += 1;
+        existingBlock.flaggedCount += 1;
+        newlyBlockedCardRecord = existingBlock;
+      } else {
+        const record: BlockedCardRecord = {
+          cardholderId: chId,
+          cardholderName: this.getCardholderDisplayName(chId),
+          maskedCardNumber,
+          blockedAt: now,
+          reason: flagReason ?? 'Suspicious transaction detected — card auto-blocked',
+          triggerSnowflakeId: snowflakeId,
+          triggerAmountCents: params.amountCents,
+          riskScore: risk.ensembleRiskScore,
+          flaggedCount: 1,
+          blockedAttemptsAfterFreeze: 0,
+          status: 'AUTO_BLOCKED',
+        };
+        this.blockedCards.set(chId, record);
+        newlyBlockedCardRecord = record;
+      }
     } else {
       const ledgerPostStatus =
         ledgerStatus === 'SETTLED' || ledgerStatus === 'CHALLENGE_3DS'
@@ -692,7 +823,11 @@ export class AegisStreamEngine {
 
     const finalStatus: TransactionEvent['status'] = replayed ? 'IDEMPOTENT_REPLAY' : ledgerStatus;
 
-    if (ledgerStatus === 'ESCROW_HOLD' || ledgerStatus === 'BLOCKED') {
+    if (
+      ledgerStatus === 'ESCROW_HOLD' ||
+      ledgerStatus === 'BLOCKED' ||
+      ledgerStatus === 'CARD_BLOCKED'
+    ) {
       this.preventedFraudUsd += Number((params.amountCents / 100).toFixed(2));
     }
 
@@ -755,13 +890,22 @@ export class AegisStreamEngine {
       status: finalStatus,
       risk,
       inFraudRing: inRing,
+      flagged,
+      flagSeverity,
+      flagReason,
+      cardAutoBlocked: shouldAutoBlockCard,
+      maskedCardNumber,
       reasonCode: isMinorityPartitioned
         ? 'RAFT-MINORITY-FENCE'
-        : inRing
-          ? 'MC-4837'
-          : risk.ensembleRiskScore >= 0.58
-            ? 'VISA-10.4'
-            : 'CLEAR-00',
+        : shouldAutoBlockCard
+          ? existingBlock
+            ? 'CARD-BLOCKED-59'
+            : 'AUTO-BLOCK-59'
+          : inRing
+            ? 'MC-4837'
+            : risk.ensembleRiskScore >= 0.58
+              ? 'VISA-10.4'
+              : 'CLEAR-00',
       timestamp: now,
       iso8583,
       zkpAttestation,
@@ -769,6 +913,11 @@ export class AegisStreamEngine {
 
     this.transactions.unshift(tx);
     if (this.transactions.length > 80) this.transactions.length = 80;
+
+    if (flagged) {
+      this.flaggedTransactions.unshift(tx);
+      if (this.flaggedTransactions.length > 40) this.flaggedTransactions.length = 40;
+    }
 
     this.iso8583Frames.unshift(iso8583);
     if (this.iso8583Frames.length > 25) this.iso8583Frames.length = 25;
@@ -791,11 +940,17 @@ export class AegisStreamEngine {
         snowflakeId,
         `RAFT MINORITY HALT [${route.node.id}]: Write $${(params.amountCents / 100).toFixed(2)} fenced (DE-39=91) — majority 4/6 quorum preserved`,
       );
+    } else if (finalStatus === 'CARD_BLOCKED') {
+      this.emitKafka(
+        'fraud.ring.detected',
+        chId,
+        `${existingBlock ? 'BLOCKED CARD DECLINE' : 'AUTO-BLOCKED CARD'} [${this.getCardholderDisplayName(chId)} · ${maskedCardNumber}] & FLAGGED $${(params.amountCents / 100).toFixed(2)} (DE-39=59)`,
+      );
     } else {
       this.emitKafka(
         'payments.authorized',
         snowflakeId,
-        `${chId} -> ${mInfo.id} $${(params.amountCents / 100).toFixed(2)} [${finalStatus}]${crossBorder ? ' [ZK-KYC]' : ''}`,
+        `${chId} -> ${mInfo.id} $${(params.amountCents / 100).toFixed(2)} [${finalStatus}]${flagged ? ' [FLAGGED]' : ''}${crossBorder ? ' [ZK-KYC]' : ''}`,
       );
       this.emitKafka(
         'risk.evaluated',
@@ -819,7 +974,10 @@ export class AegisStreamEngine {
     this.mlops.recordEvaluationBatch(1);
 
     let dossier: ChargebackDossier | null = null;
-    if (!isMinorityPartitioned && (risk.ensembleRiskScore > 0.72 || inRing || dnaQuick.smurfingSplitDetected)) {
+    if (
+      !isMinorityPartitioned &&
+      (shouldAutoBlockCard || risk.ensembleRiskScore > 0.72 || inRing || dnaQuick.smurfingSplitDetected)
+    ) {
       dossier = this.triggerAgenticTriage(tx);
     }
 
@@ -828,6 +986,9 @@ export class AegisStreamEngine {
       dossier,
       rateLimited: !rl.allowed,
       idempotentReplay: replayed,
+      cardAutoBlocked: shouldAutoBlockCard,
+      flagged,
+      blockedCard: newlyBlockedCardRecord,
     };
   }
 
@@ -1133,6 +1294,8 @@ export class AegisStreamEngine {
       memoryUsedPct: sys.memPct,
       cpuCores: sys.cores,
       gpuRenderMs,
+      blockedCardsCount: this.blockedCards.size,
+      flaggedTransactionsCount: this.flaggedTransactions.length,
     };
   }
 
@@ -1207,6 +1370,8 @@ export class AegisStreamEngine {
       history: this.telemetryHistory,
       timeTravelFrames: this.timeTravelFrames,
       transactions: this.transactions.slice(0, 30),
+      flaggedTransactions: this.getFlaggedTransactions(),
+      blockedCards: this.getBlockedCards(),
       iso8583Frames: this.iso8583Frames.slice(0, 15),
       raftQuorum: this.getRaftQuorumState(),
       kafkaEvents: this.kafkaEvents.slice(0, 25),

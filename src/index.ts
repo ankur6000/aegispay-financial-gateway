@@ -2,6 +2,7 @@ import './index.css';
 import * as xb from 'xrblocks';
 import type { HashRingNode } from './engine/consistentHash.ts';
 import type {
+  BlockedCardRecord,
   ChaosScenario,
   ChargebackDossier,
   GraphEdgeData,
@@ -34,6 +35,8 @@ import { LedgerView, type LedgerSnapshotPayload } from './ui/views/ledgerView.ts
 import { RuleStudioView } from './ui/views/ruleStudioView.ts';
 import { TelemetryView } from './ui/views/telemetryView.ts';
 import { WarRoomView } from './ui/views/warRoomView.ts';
+import { ThreatDefenseView } from './ui/views/threatDefenseView.ts';
+import { HomePresentationController } from './ui/homePresentation.ts';
 import { AegisXRScene } from './xr/AegisXRScene.ts';
 import { VaultArena3D, type Arena3DSelection } from './xr/VaultArena3D.ts';
 
@@ -55,6 +58,7 @@ type ActiveTab =
   | 'ledger'
   | 'warroom'
   | 'spatialxr'
+  | 'threatdefense'
   | 'ailab';
 
 interface DeepMlSnapshotPayload {
@@ -69,6 +73,8 @@ interface DashboardState {
   history: TelemetrySnapshot[];
   timeTravelFrames?: TimeTravelFrame[];
   transactions: TransactionEvent[];
+  flaggedTransactions?: TransactionEvent[];
+  blockedCards?: BlockedCardRecord[];
   iso8583Frames?: Iso8583WirePair[];
   raftQuorum?: RaftQuorumState;
   kafkaEvents: KafkaEventRecord[];
@@ -146,7 +152,9 @@ class AegisCommandCenter {
   private telemetryView!: TelemetryView;
   private ledgerView!: LedgerView;
   private warRoomView!: WarRoomView;
+  private threatDefenseView!: ThreatDefenseView;
   private aiLabView!: AiLabView;
+  private homePresentation: HomePresentationController | null = null;
 
   private xrInitialized = false;
   private xrScene: AegisXRScene | null = null;
@@ -174,6 +182,7 @@ class AegisCommandCenter {
   private stageLedgerEl!: HTMLElement;
   private stageWarRoomEl!: HTMLElement;
   private stageSpatialXrEl!: HTMLElement;
+  private stageThreatDefenseEl!: HTMLElement;
   private stageAiLabEl!: HTMLElement;
 
   private inspectorDrawerEl!: HTMLElement;
@@ -218,13 +227,10 @@ class AegisCommandCenter {
                PRE-LOGIN ACCESS GATE (Dashboards remain locked until Sign In)
                =============================================================== -->
           <div id="auth-gate-screen" class="h-full w-full flex flex-col bg-[#05070B] overflow-y-auto">
-            <header class="h-14 shrink-0 border-b border-cyan-500/20 bg-[#080C14] px-4 flex items-center justify-between gap-2">
+            <header class="sticky top-0 z-30 h-14 shrink-0 border-b border-cyan-500/20 bg-[#080C14]/95 backdrop-blur-md px-4 flex items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center text-cyan-300 font-mono-num font-bold text-xs shrink-0">AP</div>
-                <div class="min-w-0">
-                  <div class="text-xs font-bold tracking-wider text-slate-100 leading-none truncate">AEGIS<span class="text-cyan-400">PAY</span></div>
-                  <div class="text-[10px] font-mono-num text-slate-400 tracking-wide truncate">PAYMENTS • LEDGER • RISK</div>
-                </div>
+                <div class="text-sm font-bold tracking-wider text-slate-100 leading-none whitespace-nowrap">AEGIS<span class="text-cyan-400">PAY</span></div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <select id="gate-device-select" aria-label="Preview Device View" class="bg-slate-900 border border-slate-700 hover:border-cyan-400/50 rounded-lg px-2 py-1.5 text-[11px] font-mono-num text-slate-200 focus:outline-none">
@@ -234,59 +240,172 @@ class AegisCommandCenter {
                   <option value="iphone">iPhone</option>
                   <option value="mobile">Mobile</option>
                 </select>
-                <button type="button" id="btn-gate-signin-top" class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold tracking-wide transition-colors whitespace-nowrap">
+                <button type="button" id="btn-gate-signin-top" class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold tracking-wide transition-colors whitespace-nowrap cursor-pointer">
                   Sign In
                 </button>
               </div>
             </header>
 
-            <main class="flex-1 flex items-center justify-center p-4 sm:p-8">
-              <div class="w-full max-w-4xl space-y-6">
-                <div class="aegis-panel rounded-2xl p-6 sm:p-8 space-y-5 relative overflow-hidden">
-                  <div class="space-y-2.5 max-w-2xl">
-                    <div class="font-mono-num text-[11px] text-cyan-300 tracking-widest uppercase">
-                      Financial Operations &amp; Risk Control Center
+            <main class="flex-1 w-full px-4 sm:px-8 py-6 sm:py-8">
+              <div class="w-full max-w-6xl mx-auto space-y-8">
+                <!-- Hero Panel -->
+                <div class="rounded-2xl bg-[#0A101B] border border-cyan-500/20 p-6 sm:p-8 space-y-5 relative overflow-hidden">
+                  <div class="space-y-2.5 max-w-3xl">
+                    <div class="font-mono-num text-[11px] text-cyan-300 tracking-wide">
+                      Financial Operations &amp; Risk Control Center · 30-Page Interactive Deck Included
                     </div>
-                    <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
+                    <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight text-balance">
                       AegisPay Payment Gateway &amp; Fraud Detection Suite
                     </h1>
                     <p class="text-sm text-slate-300 leading-relaxed">
-                      Real-time payment routing, double-entry accounting ledger, interactive 2D/3D network topology, behavioral bot detection, and live policy rule backtesting—built for Desktop, Tablet, iPad, iPhone, and Mobile browsers.
+                      Real-time payment routing, double-entry accounting ledger, interactive 2D/3D network topology, split-brain Raft quorum defense, ISO 8583 binary wire inspection, ZK-KYC proofs, and live AI risk engines—built for Desktop, Tablet, iPad, iPhone, and Mobile browsers.
                     </p>
                   </div>
 
                   <div class="flex flex-wrap items-center gap-3 pt-1">
-                    <button type="button" id="btn-gate-signin-hero" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-bold tracking-wide shadow-lg shadow-cyan-500/20 transition-colors">
+                    <button type="button" id="btn-gate-signin-hero" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-bold tracking-wide shadow-lg shadow-cyan-500/20 transition-colors whitespace-nowrap cursor-pointer">
                       Sign In to Open Dashboards
                     </button>
-                    <div class="px-3.5 py-2 rounded-xl bg-slate-950/90 border border-slate-800 font-mono-num text-xs text-slate-300">
-                      Reviewer Demo Access — User ID: <span class="text-cyan-300 font-bold">001</span> · Password: <span class="text-cyan-300 font-bold">001</span>
+                    <button type="button" id="btn-hero-watch-video" class="px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer">
+                      ▶ Watch Demo Video
+                    </button>
+                    <button type="button" id="btn-hero-open-manual" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer">
+                      Explore 30-Slide Manual ↓
+                    </button>
+                    <div class="font-mono-num text-xs text-slate-300 sm:ml-auto">
+                      Demo Access: User ID <strong class="text-cyan-300">001</strong> · Password <strong class="text-cyan-300">001</strong>
                     </div>
                   </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
-                    <div class="font-mono-num text-[10px] text-cyan-300 font-semibold">01 · PAYMENT NETWORK</div>
+                <!-- 4 Core Pillar Summary Row -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
+                    <div class="font-mono-num text-[11px] text-cyan-300 font-semibold">01. Payment Network</div>
                     <div class="text-sm font-semibold text-slate-100">2D Graph &amp; 3D Shards</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Inspect live cardholders, merchants, fraud rings, and 6 database shards in 2D and 3D.</p>
+                    <p class="text-xs text-slate-400 leading-relaxed">Inspect live cardholders, merchants, fraud rings, and 6 Raft shards in 2D and 3D.</p>
                   </div>
-                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
-                    <div class="font-mono-num text-[10px] text-emerald-300 font-semibold">02 · ACCOUNTING LEDGER</div>
-                    <div class="text-sm font-semibold text-slate-100">Double-Entry &amp; Retry Proof</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Verify balanced debits/credits, SHA-256 hash proofs, and 50x duplicate retry protection.</p>
+                  <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
+                    <div class="font-mono-num text-[11px] text-emerald-300 font-semibold">02. Accounting Ledger</div>
+                    <div class="text-sm font-semibold text-slate-100">ACID, ISO 8583 &amp; ZK-KYC</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Verify balanced debits/credits, raw hex wire frames, SHA-256 hashes, and zero-PII proofs.</p>
                   </div>
-                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
-                    <div class="font-mono-num text-[10px] text-violet-300 font-semibold">03 · RISK &amp; MODEL MONITOR</div>
-                    <div class="text-sm font-semibold text-slate-100">Sequence &amp; Cluster Scoring</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Explore 8-event sequence attention, cluster embeddings, risk slider, and model drift.</p>
+                  <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
+                    <div class="font-mono-num text-[11px] text-violet-300 font-semibold">03. Risk &amp; Model Monitor</div>
+                    <div class="text-sm font-semibold text-slate-100">Sequence, GraphSAGE &amp; RL</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Explore 8-event DNA attention, cluster embeddings, risk appetite slider, and PSI drift.</p>
                   </div>
-                  <div class="aegis-panel rounded-xl p-4 space-y-1.5">
-                    <div class="font-mono-num text-[10px] text-amber-300 font-semibold">04 · POLICY &amp; DISPUTES</div>
-                    <div class="text-sm font-semibold text-slate-100">Rules, Bots &amp; Receipts</div>
-                    <p class="text-xs text-slate-400 leading-relaxed">Backtest rules across 5,000 events, detect scripted bots, and verify chargeback receipts.</p>
+                  <div class="rounded-xl bg-[#080D17] border border-slate-800/90 p-4 space-y-1.5">
+                    <div class="font-mono-num text-[11px] text-amber-300 font-semibold">04. Policy &amp; SRE Ops</div>
+                    <div class="text-sm font-semibold text-slate-100">Rules, Bots &amp; Postmortems</div>
+                    <p class="text-xs text-slate-400 leading-relaxed">Backtest rules across 5,000 events, detect bots, inspect receipts, and export SRE reports.</p>
                   </div>
                 </div>
+
+                <!-- Live Recorded HD Dashboard Walkthrough Video (Collapsed by default; opens on click) -->
+                <section id="home-demo-video" class="scroll-mt-20 rounded-2xl bg-[#0A101B] border border-cyan-500/20 p-5 sm:p-6">
+                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="space-y-1">
+                      <div class="font-mono-num text-[11px] text-emerald-300 tracking-wide">
+                        HD 720p Screen Recording · 55 Seconds · Ready for LinkedIn &amp; College Demo
+                      </div>
+                      <h2 class="text-lg sm:text-xl font-bold text-white tracking-tight">
+                        Live Dashboard Walkthrough Video
+                      </h2>
+                      <p class="text-xs sm:text-sm text-slate-400">
+                        Click <span class="text-emerald-300 font-semibold">Watch Video</span> to preview AegisPay signing in (<span class="font-mono-num text-slate-200">001 / 001</span>) and touring all dashboards, or download the MP4.
+                      </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        id="btn-toggle-demo-video"
+                        aria-expanded="false"
+                        aria-controls="demo-video-collapsible"
+                        class="px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 text-xs font-bold tracking-wide transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        ▶ Watch Video
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-download-demo-mp4"
+                        class="px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold tracking-wide transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        ↓ Download Video (.mp4)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="demo-video-collapsible" class="hidden mt-4 pt-4 border-t border-slate-800/80 space-y-4">
+                    <div class="rounded-xl overflow-hidden bg-black border border-slate-800/90 aspect-video w-full">
+                      <video
+                        id="home-demo-video-player"
+                        class="w-full h-full object-contain bg-black"
+                        controls
+                        preload="none"
+                        playsinline
+                        poster="/assets/aegispay-demo-poster.jpg"
+                      >
+                        <source src="/assets/aegispay-demo-walkthrough.mp4" type="video/mp4" />
+                        Your browser does not support HTML5 video playback. Use the Download Video (.mp4) button above.
+                      </video>
+                    </div>
+
+                    <div class="space-y-2">
+                      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-slate-400">
+                        <span>Jump to Dashboard Feature</span>
+                        <span id="demo-video-status" class="text-cyan-300">0:00 / 0:55 · HD MP4</span>
+                      </div>
+                      <div id="demo-video-chapters" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button type="button" data-video-seek="0" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-cyan-500/15 border border-cyan-400/50 text-cyan-200 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-cyan-300">0:00</div>
+                          <div class="font-semibold truncate">Home &amp; 30-Slide Deck</div>
+                        </button>
+                        <button type="button" data-video-seek="4" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:04</div>
+                          <div class="font-semibold truncate">Sign In (001 / 001)</div>
+                        </button>
+                        <button type="button" data-video-seek="9" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:09</div>
+                          <div class="font-semibold truncate">2D Fraud Network</div>
+                        </button>
+                        <button type="button" data-video-seek="29" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:29</div>
+                          <div class="font-semibold truncate">Ledger &amp; Split-Brain</div>
+                        </button>
+                        <button type="button" data-video-seek="33" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:33</div>
+                          <div class="font-semibold truncate">ZK-KYC Proofs</div>
+                        </button>
+                        <button type="button" data-video-seek="36" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:36</div>
+                          <div class="font-semibold truncate">ISO 8583 Wire Hex</div>
+                        </button>
+                        <button type="button" data-video-seek="41" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:41</div>
+                          <div class="font-semibold truncate">Live Gauges &amp; CPU/GPU</div>
+                        </button>
+                        <button type="button" data-video-seek="49" class="demo-chapter-btn text-left px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer">
+                          <div class="font-mono-num text-[10px] text-slate-400">0:49</div>
+                          <div class="font-semibold truncate">AI Monitor &amp; Stress Lab</div>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- 30-Page Interactive PPT Presentation & Downloadable User Manual (PPTX / PDF) -->
+                <div id="home-presentation-root" class="scroll-mt-20"></div>
+
+                <!-- Home Page Attribution Footer -->
+                <footer class="border-t border-slate-800/90 pt-5 pb-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+                  <div class="font-mono-num text-slate-300">
+                    AegisPay · Payment Gateway, Double-Entry Ledger &amp; Fraud Defense Suite
+                  </div>
+                  <div class="font-mono-num text-sm font-semibold text-cyan-300">
+                    Made by Ankur Upadhyay
+                  </div>
+                </footer>
               </div>
             </main>
           </div>
@@ -395,6 +514,7 @@ class AegisCommandCenter {
                   ${this.navButton('ledger', 'Accounting Ledger', 'Double-Entry & Retries')}
                   ${this.navButton('warroom', 'Dispute Desk', 'Receipts & Case Review')}
                   ${this.navButton('spatialxr', '3D Shard Map', 'Interactive 3D Vault View')}
+                  ${this.navButton('threatdefense', 'Hacker Defense', 'Live Threat & Wall Simulation')}
                   ${this.navButton('ailab', 'Research & Tools', 'Search, Maps & Docs')}
                 </div>
 
@@ -415,6 +535,14 @@ class AegisCommandCenter {
                     <span class="text-slate-400">FRAUD RINGS</span>
                     <span id="rail-scc" class="text-rose-400">1</span>
                   </div>
+                  <button type="button" id="rail-blocked-jump" class="w-full pt-1 mt-1 border-t border-slate-800/80 flex items-center justify-between hover:text-white transition-colors cursor-pointer">
+                    <span class="text-slate-400">BLOCKED CARDS</span>
+                    <span id="rail-blocked-cards" class="text-rose-300 font-bold">0</span>
+                  </button>
+                  <button type="button" id="rail-flagged-jump" class="w-full flex items-center justify-between hover:text-white transition-colors cursor-pointer">
+                    <span class="text-slate-400">FLAGGED TX</span>
+                    <span id="rail-flagged-tx" class="text-amber-300 font-bold">0</span>
+                  </button>
                 </div>
               </nav>
 
@@ -539,6 +667,7 @@ class AegisCommandCenter {
                     </button>
                   </div>
                 </div>
+                <div id="stage-threatdefense" class="stage-view-panel h-full w-full hidden"></div>
                 <div id="stage-ailab" class="stage-view-panel h-full w-full hidden"></div>
 
                 <!-- STRESS TEST DRAWER -->
@@ -616,8 +745,8 @@ class AegisCommandCenter {
                     <button type="button" data-copilot-cmd="Isolate node CH-0001 on the graph" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-cyan-200">Isolate Rohan (CH-0001)</button>
                     <button type="button" data-copilot-cmd="Run Tarjan SCC cycle detection and filter rings only" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-rose-200">Scan Fraud Rings</button>
                     <button type="button" data-copilot-cmd="Simulate synthetic identity bust-out collusion ring attack" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-violet-200">Simulate Fraud Ring</button>
-                    <button type="button" data-copilot-cmd="Compile and backtest rule: Escrow hold >= $2,000 on high-risk crypto MCC" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200">Backtest FX Rule</button>
-                    <button type="button" data-copilot-cmd="Execute escrow hold of $2400 on CH-0002 at M-VORTEX-FX" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-200">Hold $2,400 Priya</button>
+                    <button type="button" data-copilot-cmd="Compile and backtest rule: Escrow hold >= ₹2,000 on high-risk crypto MCC" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-emerald-200">Backtest FX Rule</button>
+                    <button type="button" data-copilot-cmd="Execute escrow hold of ₹2400 on CH-0002 at M-VORTEX-FX" class="cp-chip px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10.5px] text-amber-200">Hold ₹2,400 Priya</button>
                   </div>
                   <div id="copilot-log" class="flex-1 overflow-y-auto space-y-2 bg-slate-950/85 border border-slate-800 rounded-lg p-2.5 font-mono-num text-[11px]">
                     <div class="text-slate-400">Command Assistant ready. Type an action or click a shortcut above.</div>
@@ -747,6 +876,7 @@ class AegisCommandCenter {
     this.stageLedgerEl = this.rootEl.querySelector('#stage-ledger')!;
     this.stageWarRoomEl = this.rootEl.querySelector('#stage-warroom')!;
     this.stageSpatialXrEl = this.rootEl.querySelector('#stage-spatialxr')!;
+    this.stageThreatDefenseEl = this.rootEl.querySelector('#stage-threatdefense')!;
     this.stageAiLabEl = this.rootEl.querySelector('#stage-ailab')!;
 
     this.inspectorDrawerEl = this.rootEl.querySelector('#inspector-drawer')!;
@@ -786,6 +916,143 @@ class AegisCommandCenter {
   }
 
   private wireViews(): void {
+    const homePresContainer = this.rootEl.querySelector('#home-presentation-root') as HTMLElement | null;
+    if (homePresContainer) {
+      this.homePresentation = new HomePresentationController(homePresContainer);
+    }
+    this.rootEl.querySelector('#btn-hero-open-manual')?.addEventListener('click', () => {
+      this.homePresentation?.setOpen(true, true);
+    });
+
+    const demoVideoSectionEl = this.rootEl.querySelector('#home-demo-video') as HTMLElement | null;
+    const demoCollapsibleEl = this.rootEl.querySelector('#demo-video-collapsible') as HTMLElement | null;
+    const toggleVideoBtn = this.rootEl.querySelector('#btn-toggle-demo-video') as HTMLButtonElement | null;
+    const heroWatchBtn = this.rootEl.querySelector('#btn-hero-watch-video') as HTMLButtonElement | null;
+    const demoVideoEl = this.rootEl.querySelector('#home-demo-video-player') as HTMLVideoElement | null;
+    const demoStatusEl = this.rootEl.querySelector('#demo-video-status') as HTMLElement | null;
+    const chapterBtns = Array.from(
+      this.rootEl.querySelectorAll<HTMLButtonElement>('.demo-chapter-btn'),
+    );
+
+    const setDemoVideoOpen = (open: boolean, autoPlay = false, scrollToSection = false): void => {
+      if (!demoCollapsibleEl || !toggleVideoBtn) return;
+      demoCollapsibleEl.classList.toggle('hidden', !open);
+      toggleVideoBtn.setAttribute('aria-expanded', String(open));
+      toggleVideoBtn.textContent = open ? 'Hide Video ✕' : '▶ Watch Video';
+      if (open) {
+        if (scrollToSection && demoVideoSectionEl) {
+          demoVideoSectionEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        if (autoPlay && demoVideoEl) {
+          void demoVideoEl.play().catch(() => {});
+        }
+      } else if (demoVideoEl && !demoVideoEl.paused) {
+        demoVideoEl.pause();
+      }
+    };
+
+    toggleVideoBtn?.addEventListener('click', () => {
+      const isCurrentlyOpen = Boolean(demoCollapsibleEl && !demoCollapsibleEl.classList.contains('hidden'));
+      setDemoVideoOpen(!isCurrentlyOpen, !isCurrentlyOpen, false);
+    });
+
+    heroWatchBtn?.addEventListener('click', () => {
+      setDemoVideoOpen(true, true, true);
+    });
+
+    if (demoVideoEl && chapterBtns.length > 0) {
+      const formatClock = (sec: number): string => {
+        const s = Math.max(0, Math.floor(sec));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      };
+      const highlightChapter = (currentSec: number): void => {
+        let activeIdx = 0;
+        chapterBtns.forEach((btn, idx) => {
+          const start = Number(btn.dataset['videoSeek'] ?? '0');
+          if (currentSec + 0.35 >= start) activeIdx = idx;
+        });
+        chapterBtns.forEach((btn, idx) => {
+          const isActive = idx === activeIdx;
+          btn.classList.toggle('bg-cyan-500/15', isActive);
+          btn.classList.toggle('border-cyan-400/50', isActive);
+          btn.classList.toggle('text-cyan-200', isActive);
+          btn.classList.toggle('bg-slate-900/90', !isActive);
+          btn.classList.toggle('border-slate-800', !isActive);
+          btn.classList.toggle('text-slate-300', !isActive);
+        });
+        if (demoStatusEl) {
+          const dur = Number.isFinite(demoVideoEl.duration) && demoVideoEl.duration > 0 ? demoVideoEl.duration : 55;
+          demoStatusEl.textContent = `${formatClock(currentSec)} / ${formatClock(dur)} · HD MP4`;
+        }
+      };
+
+      chapterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetSec = Number(btn.dataset['videoSeek'] ?? '0');
+          if (Number.isFinite(targetSec)) {
+            demoVideoEl.currentTime = targetSec;
+            highlightChapter(targetSec);
+            void demoVideoEl.play().catch(() => {});
+          }
+        });
+      });
+
+      demoVideoEl.addEventListener('timeupdate', () => {
+        highlightChapter(demoVideoEl.currentTime);
+      });
+      demoVideoEl.addEventListener('loadedmetadata', () => {
+        highlightChapter(demoVideoEl.currentTime);
+      });
+    }
+
+    const downloadMp4Btn = this.rootEl.querySelector('#btn-download-demo-mp4') as HTMLButtonElement | null;
+    if (downloadMp4Btn) {
+      downloadMp4Btn.addEventListener('click', async () => {
+        if (downloadMp4Btn.disabled) return;
+        const originalLabel = '↓ Download Video (.mp4)';
+        downloadMp4Btn.disabled = true;
+        downloadMp4Btn.textContent = 'Preparing MP4…';
+        try {
+          const response = await fetch('/api/demo-video/download', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          const buffer = await response.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          const hasFtypMagic =
+            bytes.length > 100_000 &&
+            bytes[4] === 0x66 &&
+            bytes[5] === 0x74 &&
+            bytes[6] === 0x79 &&
+            bytes[7] === 0x70;
+          if (!hasFtypMagic) {
+            throw new Error('Invalid MP4 binary stream');
+          }
+          const blob = new Blob([buffer], { type: 'video/mp4' });
+          const blobUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = 'AegisPay_Dashboard_Demo_Ankur_Upadhyay.mp4';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+          const mb = (buffer.byteLength / (1024 * 1024)).toFixed(1);
+          downloadMp4Btn.textContent = `✓ Saved MP4 (${mb} MB)`;
+          window.setTimeout(() => {
+            downloadMp4Btn.textContent = originalLabel;
+            downloadMp4Btn.disabled = false;
+          }, 2600);
+        } catch {
+          downloadMp4Btn.textContent = 'Retry Download (.mp4)';
+          downloadMp4Btn.disabled = false;
+        }
+      });
+    }
+
     const sigmaContainer = this.rootEl.querySelector('#sigma-graph-container') as HTMLElement;
     this.topologyGraph = new TransactionTopologyGraph(sigmaContainer, (sel) => {
       this.selectedGraphNode = sel;
@@ -889,6 +1156,9 @@ class AegisCommandCenter {
     });
     this.stageWarRoomEl.appendChild(this.warRoomView.root);
 
+    this.threatDefenseView = new ThreatDefenseView();
+    this.stageThreatDefenseEl.appendChild(this.threatDefenseView.root);
+
     this.aiLabView = new AiLabView();
     this.stageAiLabEl.appendChild(this.aiLabView.root);
   }
@@ -897,9 +1167,12 @@ class AegisCommandCenter {
     try {
       const res = await fetch(`/api/ml/dna/${encodeURIComponent(cardholderId)}`);
       if (!res.ok) return;
-      const dna = (await res.json()) as TransactionDnaAnalysis;
-      this.selectedDnaOverride = dna;
-      this.renderInspector();
+      const payload = (await res.json()) as { dna?: TransactionDnaAnalysis } | TransactionDnaAnalysis;
+      const dna = 'dna' in payload && payload.dna ? payload.dna : (payload as TransactionDnaAnalysis);
+      if (dna && Array.isArray(dna.events)) {
+        this.selectedDnaOverride = dna;
+        this.renderInspector();
+      }
     } catch {
       // keep default DNA
     }
@@ -912,6 +1185,9 @@ class AegisCommandCenter {
         if (tab) this.switchTab(tab);
       });
     });
+
+    this.rootEl.querySelector('#rail-blocked-jump')?.addEventListener('click', () => this.switchTab('ledger'));
+    this.rootEl.querySelector('#rail-flagged-jump')?.addEventListener('click', () => this.switchTab('ledger'));
 
     const setGraphFilterBtnState = (ringsOnly: boolean) => {
       const allBtn = this.rootEl.querySelector('#btn-graph-all');
@@ -1129,9 +1405,11 @@ class AegisCommandCenter {
       });
     });
 
+    acousticAlerts.onMuteChange((muted) => {
+      this.muteBtnEl.textContent = muted ? 'Audio: Muted' : 'Audio: Live';
+    });
     this.muteBtnEl.addEventListener('click', () => {
       acousticAlerts.setMuted(!acousticAlerts.muted);
-      this.muteBtnEl.textContent = acousticAlerts.muted ? 'Audio: Muted' : 'Audio: Live';
       if (!acousticAlerts.muted) acousticAlerts.playAlertPing('info');
     });
 
@@ -1451,6 +1729,8 @@ class AegisCommandCenter {
     this.operatorToken = token;
     this.operatorSession = session;
     this.closeSignInModal();
+    const demoVideo = this.rootEl.querySelector('#home-demo-video-player') as HTMLVideoElement | null;
+    if (demoVideo && !demoVideo.paused) demoVideo.pause();
     this.authGateEl.classList.add('hidden');
     this.workspaceShellEl.classList.remove('hidden');
 
@@ -1648,10 +1928,12 @@ class AegisCommandCenter {
     this.stageLedgerEl.classList.toggle('hidden', tab !== 'ledger');
     this.stageWarRoomEl.classList.toggle('hidden', tab !== 'warroom');
     this.stageSpatialXrEl.classList.add('hidden');
+    this.stageThreatDefenseEl.classList.toggle('hidden', tab !== 'threatdefense');
     this.stageAiLabEl.classList.toggle('hidden', tab !== 'ailab');
     this.xrScene?.setActiveInViewport(false);
 
     this.updateLeftRailHighlight();
+    this.threatDefenseView.setActive(tab === 'threatdefense');
 
     if (tab === 'topology') {
       this.setCanvasMode('2d');
@@ -1669,6 +1951,7 @@ class AegisCommandCenter {
 
   private openXrSimulatorOverlay(): void {
     this.vaultArena3D?.setVisible(false);
+    this.threatDefenseView.setActive(false);
     this.stageTopologyEl.classList.add('hidden');
     this.stageSpatialXrEl.classList.remove('hidden');
     this.ensureXrInitialized();
@@ -1810,6 +2093,8 @@ class AegisCommandCenter {
       setText('#rail-scenario', t.scenario.replace(/_/g, ' '));
       setText('#rail-ledger', t.ledgerBalanced ? 'BALANCED' : 'ALERT');
       setText('#rail-scc', String(t.sccRingCount));
+      setText('#rail-blocked-cards', String(t.blockedCardsCount ?? data.blockedCards?.length ?? 0));
+      setText('#rail-flagged-tx', String(t.flaggedTransactionsCount ?? data.flaggedTransactions?.length ?? 0));
 
       // Sync crisp 3D Spatial HUD overlay values
       const healthyShards = data.hashRing.filter((s) => s.healthy).length;
@@ -1844,7 +2129,13 @@ class AegisCommandCenter {
       });
     }
 
-    this.ledgerView.update(data.ledger, data.raftQuorum, data.transactions);
+    this.ledgerView.update(
+      data.ledger,
+      data.raftQuorum,
+      data.transactions,
+      data.blockedCards,
+      data.flaggedTransactions,
+    );
     this.warRoomView.update(data.dossiers, data.transactions);
     this.syncPartitionControls(data.raftQuorum);
     if (this.isoDrawerOpen) {
@@ -2176,6 +2467,8 @@ class AegisCommandCenter {
           payload?: DashboardState;
           telemetry?: TelemetrySnapshot;
           latestTransaction?: TransactionEvent;
+          blockedCards?: BlockedCardRecord[];
+          flaggedTransactions?: TransactionEvent[];
           latestIso8583?: Iso8583WirePair;
           raftQuorum?: RaftQuorumState;
           latestKafka?: KafkaEventRecord;
@@ -2197,6 +2490,12 @@ class AegisCommandCenter {
           }
           if (Array.isArray(msg.rules)) {
             this.dashboard.rules = msg.rules;
+          }
+          if (Array.isArray(msg.blockedCards)) {
+            this.dashboard.blockedCards = msg.blockedCards;
+          }
+          if (Array.isArray(msg.flaggedTransactions)) {
+            this.dashboard.flaggedTransactions = msg.flaggedTransactions;
           }
           if (msg.latestTransaction) {
             this.dashboard.transactions = [
@@ -2442,6 +2741,35 @@ class AegisCommandCenter {
         </div>
       `;
     } else {
+      const blockedCard =
+        sel && sel.node.kind === 'CARDHOLDER'
+          ? (this.dashboard?.blockedCards ?? []).find((c) => c.cardholderId === sel.node.id) ?? null
+          : null;
+      const cardControlHtml =
+        sel && sel.node.kind === 'CARDHOLDER'
+          ? blockedCard
+            ? `
+              <div class="rounded-lg bg-rose-950/45 border border-rose-500/50 p-2 space-y-1.5 font-mono-num text-[10.5px]">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-rose-200 font-bold">CARD AUTO-BLOCKED</span>
+                  <span class="text-rose-300">${escapeHtml(blockedCard.maskedCardNumber)}</span>
+                </div>
+                <div class="text-slate-300 text-[10px]">${escapeHtml(blockedCard.reason)}</div>
+                <button type="button" id="btn-inspector-unblock-card" data-card-id="${escapeHtml(sel.node.id)}" class="w-full py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-semibold cursor-pointer">
+                  Unblock Card
+                </button>
+              </div>
+            `
+            : `
+              <div class="flex items-center justify-between gap-2 pt-1 font-mono-num text-[10.5px]">
+                <span class="text-emerald-300">CARD STATUS: ACTIVE</span>
+                <button type="button" id="btn-inspector-block-card" data-card-id="${escapeHtml(sel.node.id)}" class="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-200 font-semibold cursor-pointer">
+                  Block Card
+                </button>
+              </div>
+            `
+          : '';
+
       nodeSlot.innerHTML = `
         <div class="text-[11px] font-mono-num text-slate-400 mb-1.5">SELECTED GRAPH ENTITY</div>
         ${
@@ -2461,6 +2789,7 @@ class AegisCommandCenter {
               <div class="bg-slate-900 p-1.5 rounded">Volume: <span class="text-slate-100">$${sel.node.volumeUsd.toLocaleString()}</span></div>
               <div class="bg-slate-900 p-1.5 rounded">Links: <span class="text-cyan-300">${sel.neighbors.length}</span></div>
             </div>
+            ${cardControlHtml}
           </div>
         `
             : `
@@ -2474,6 +2803,23 @@ class AegisCommandCenter {
         `
         }
       `;
+
+      nodeSlot.querySelector('#btn-inspector-block-card')?.addEventListener('click', async () => {
+        if (!sel) return;
+        await fetch(`/api/cards/${encodeURIComponent(sel.node.id)}/block`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'Blocked manually by analyst from Forensics Inspector' }),
+        });
+        await this.refreshDashboard();
+      });
+      nodeSlot.querySelector('#btn-inspector-unblock-card')?.addEventListener('click', async () => {
+        if (!sel) return;
+        await fetch(`/api/cards/${encodeURIComponent(sel.node.id)}/unblock`, {
+          method: 'POST',
+        });
+        await this.refreshDashboard();
+      });
     }
 
     const mlSlot = this.inspectorContentEl.querySelector('#inspector-ml-slot')!;
@@ -2498,6 +2844,21 @@ class AegisCommandCenter {
         `;
       })
       .join('');
+
+    const flaggedAlertHtml = latestTx.flagged
+      ? `
+        <div class="px-2.5 py-1.5 rounded-lg font-mono-num text-[10.5px] border ${
+          latestTx.cardAutoBlocked || latestTx.status === 'CARD_BLOCKED'
+            ? 'bg-rose-950/55 border-rose-500/60 text-rose-200'
+            : 'bg-amber-950/45 border-amber-500/50 text-amber-200'
+        }">
+          <div class="font-bold">
+            ${latestTx.cardAutoBlocked || latestTx.status === 'CARD_BLOCKED' ? 'CARD AUTO-BLOCKED &amp; TX FLAGGED (DE-39: 59)' : 'SUSPICIOUS TRANSACTION FLAGGED'}
+          </div>
+          <div class="text-[10px] text-slate-300 mt-0.5">${escapeHtml(latestTx.flagReason ?? 'Flagged by real-time fraud engine')}</div>
+        </div>
+      `
+      : '';
 
     const crossBorderTx =
       latestTx.zkpAttestation
@@ -2526,6 +2887,7 @@ class AegisCommandCenter {
         <div class="font-mono-num text-[11px] text-slate-300">
           ${escapeHtml(latestTx.cardholderId)} → ${escapeHtml(latestTx.merchantId)} ($${(latestTx.amountCents / 100).toFixed(2)})
         </div>
+        ${flaggedAlertHtml}
         ${zkpBadgeHtml}
         <div class="grid grid-cols-2 gap-1.5 font-mono-num text-[10px] text-slate-400">
           <div>IsoForest: <span class="text-slate-200">${latestTx.risk.isolationForestScore.toFixed(2)}</span></div>
@@ -2558,7 +2920,8 @@ class AegisCommandCenter {
     });
 
     const dnaSlot = this.inspectorContentEl.querySelector('#inspector-dna-slot');
-    const dna = this.selectedDnaOverride ?? this.dashboard?.deepMl?.transactionDna ?? null;
+    const rawDna = this.selectedDnaOverride ?? this.dashboard?.deepMl?.transactionDna ?? null;
+    const dna = rawDna && Array.isArray(rawDna.events) ? rawDna : null;
     if (dnaSlot && dna) {
       const riskPct = (dna.sequenceRiskScore * 100).toFixed(1);
       const dnaFlagLabel = dna.smurfingSplitDetected

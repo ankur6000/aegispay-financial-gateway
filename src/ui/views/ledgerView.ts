@@ -1,5 +1,5 @@
 import type { SimJournalEntry, SimLedgerAccount } from '../../engine/ledgerSimulator.ts';
-import type { RaftQuorumState, TransactionEvent } from '../../engine/types.ts';
+import type { BlockedCardRecord, RaftQuorumState, TransactionEvent } from '../../engine/types.ts';
 import { authFetch } from '../../lib/firebase.ts';
 
 export interface LedgerSnapshotPayload {
@@ -21,7 +21,7 @@ export interface LedgerSnapshotPayload {
 }
 
 function fmtUsd(cents: number): string {
-  return `$${(cents / 100).toLocaleString('en-US', {
+  return `₹${(cents / 100).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -39,6 +39,10 @@ export class LedgerView {
   readonly root: HTMLElement;
   private invariantBannerEl!: HTMLElement;
   private partitionBannerEl!: HTMLElement;
+  private blockedCardsListEl!: HTMLElement;
+  private blockedCardsCountEl!: HTMLElement;
+  private flaggedTxListEl!: HTMLElement;
+  private flaggedTxCountEl!: HTMLElement;
   private accountsGridEl!: HTMLElement;
   private entriesBodyEl!: HTMLElement;
   private authResultEl!: HTMLElement;
@@ -67,6 +71,31 @@ export class LedgerView {
     this.root.innerHTML = `
       <div id="ledger-invariant-banner" class="aegis-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"></div>
       <div id="ledger-partition-banner" class="hidden rounded-xl p-3.5 border border-rose-500/55 bg-rose-950/35 flex flex-wrap items-center justify-between gap-3 font-mono-num text-xs"></div>
+
+      <!-- Auto-Blocked Cards & Flagged Suspicious Transactions Monitor -->
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <section class="aegis-panel rounded-xl p-4 space-y-3 border border-rose-500/30">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold tracking-wide text-rose-200">AUTO-BLOCKED CARDS (REAL-TIME FREEZE)</h2>
+              <p class="text-xs text-slate-400">Cards automatically frozen upon detecting high-risk or fraud-ring activity (ISO 8583 DE-39: 59)</p>
+            </div>
+            <span id="blocked-cards-count-badge" class="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 font-mono-num text-xs font-bold text-rose-200 shrink-0">0 Blocked</span>
+          </div>
+          <div id="blocked-cards-list" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
+        </section>
+
+        <section class="aegis-panel rounded-xl p-4 space-y-3 border border-amber-500/30">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold tracking-wide text-amber-200">FLAGGED SUSPICIOUS TRANSACTIONS</h2>
+              <p class="text-xs text-slate-400">Flagged charges halted or escalated automatically with exact fraud reason</p>
+            </div>
+            <span id="flagged-tx-count-badge" class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 font-mono-num text-xs font-bold text-amber-200 shrink-0">0 Flagged</span>
+          </div>
+          <div id="flagged-tx-list" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
+        </section>
+      </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <section class="aegis-panel rounded-xl p-4 space-y-3">
@@ -98,7 +127,7 @@ export class LedgerView {
               </select>
             </label>
             <label class="block">
-              <span class="text-slate-400 block mb-1">Amount (USD)</span>
+              <span class="text-slate-400 block mb-1">Amount (₹ / INR)</span>
               <input id="pay-amount" type="number" min="1" step="0.01" value="249.00" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-slate-100" />
             </label>
             <label class="block">
@@ -124,6 +153,10 @@ export class LedgerView {
             <button type="button" id="btn-authorize-pay" class="flex-1 px-3 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-semibold">Authorize Payment</button>
             <button type="button" id="btn-replay-pay" class="flex-1 px-3 py-2 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-semibold">Replay Same Key</button>
           </div>
+
+          <button type="button" id="btn-test-suspicious-pay" class="w-full px-3 py-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/55 text-rose-200 text-xs font-semibold font-mono-num">
+            Test Suspicious Payment (Auto-Block Card &amp; Flag TX)
+          </button>
 
           <button type="button" id="btn-retry-storm" class="w-full px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-xs font-semibold font-mono-num">
             Fire Duplicate Retry Storm (50 Concurrent)
@@ -173,6 +206,10 @@ export class LedgerView {
 
     this.invariantBannerEl = this.root.querySelector('#ledger-invariant-banner')!;
     this.partitionBannerEl = this.root.querySelector('#ledger-partition-banner')!;
+    this.blockedCardsListEl = this.root.querySelector('#blocked-cards-list')!;
+    this.blockedCardsCountEl = this.root.querySelector('#blocked-cards-count-badge')!;
+    this.flaggedTxListEl = this.root.querySelector('#flagged-tx-list')!;
+    this.flaggedTxCountEl = this.root.querySelector('#flagged-tx-count-badge')!;
     this.accountsGridEl = this.root.querySelector('#ledger-accounts-grid')!;
     this.entriesBodyEl = this.root.querySelector('#ledger-entries-body')!;
     this.authResultEl = this.root.querySelector('#pay-auth-result')!;
@@ -188,10 +225,16 @@ export class LedgerView {
     this.root.querySelector('#btn-gen-idem')?.addEventListener('click', () => this.generateKey());
     this.root.querySelector('#btn-authorize-pay')?.addEventListener('click', () => {
       this.generateKey();
-      void this.submitPayment();
+      void this.submitPayment(false);
     });
     this.root.querySelector('#btn-replay-pay')?.addEventListener('click', () => {
-      void this.submitPayment();
+      void this.submitPayment(false);
+    });
+    this.root.querySelector('#btn-test-suspicious-pay')?.addEventListener('click', () => {
+      this.merchantSelect.value = 'M-VORTEX-FX';
+      this.amountInput.value = '6450.00';
+      this.generateKey();
+      void this.submitPayment(true);
     });
     this.root.querySelector('#btn-retry-storm')?.addEventListener('click', () => {
       void this.runRetryStorm();
@@ -241,7 +284,7 @@ export class LedgerView {
       : 'Sign in with Google to Sync Personal Cloud Ledger';
   }
 
-  private async submitPayment(): Promise<void> {
+  private async submitPayment(forceSuspicious = false): Promise<void> {
     const amountUsd = Number(this.amountInput.value || '249');
     const amountCents = Math.max(100, Math.round(amountUsd * 100));
     const idempotencyKey = this.idemInput.value.trim();
@@ -250,7 +293,10 @@ export class LedgerView {
       merchantId: this.merchantSelect.value,
       amountCents,
       country: this.countrySelect.value,
-      forceRing: this.cardholderSelect.value === 'CH-0001' || this.cardholderSelect.value === 'CH-0002',
+      forceRing:
+        forceSuspicious ||
+        this.cardholderSelect.value === 'CH-0001' ||
+        this.cardholderSelect.value === 'CH-0002',
     };
 
     try {
@@ -269,7 +315,7 @@ export class LedgerView {
         this.update(data.ledger as LedgerSnapshotPayload);
       }
 
-      if (this.isAuthenticated) {
+      if (this.isAuthenticated && data.transaction?.status !== 'CARD_BLOCKED') {
         await authFetch('/api/db/payments', {
           method: 'POST',
           headers: { 'Idempotency-Key': idempotencyKey },
@@ -285,6 +331,22 @@ export class LedgerView {
         this.authResultEl.innerHTML = `
           <div class="text-amber-300 font-semibold">X-Idempotent-Replay: true (HTTP 200)</div>
           <div class="text-slate-300 mt-1">Returned cached atomic commitment for key <span class="text-cyan-300">${escapeHtml(idempotencyKey)}</span>. Zero duplicate ledger postings created.</div>
+        `;
+      } else if (data.transaction?.status === 'CARD_BLOCKED' || data.cardAutoBlocked) {
+        const tx = data.transaction as TransactionEvent;
+        this.authResultEl.innerHTML = `
+          <div class="text-rose-300 font-bold">CARD AUTO-BLOCKED &amp; TRANSACTION FLAGGED (ISO 8583 DE-39: 59)</div>
+          <div class="text-slate-200 mt-1">
+            Card <span class="text-rose-200 font-semibold">${escapeHtml(tx.maskedCardNumber ?? tx.cardholderId)}</span> frozen · Zero funds debited · Risk <span class="text-rose-300 font-semibold">${Math.round((tx.risk?.ensembleRiskScore ?? 0.9) * 100)}%</span>
+          </div>
+          <div class="text-slate-400 mt-1 text-[10.5px]">${escapeHtml(tx.flagReason ?? 'Suspicious transaction detected — card auto-blocked')}</div>
+        `;
+      } else if (data.flagged || data.transaction?.flagged) {
+        const tx = data.transaction as TransactionEvent;
+        this.authResultEl.innerHTML = `
+          <div class="text-amber-300 font-semibold">FLAGGED SUSPICIOUS TRANSACTION • ${escapeHtml(String(tx.status))}</div>
+          <div class="text-slate-200 mt-1">${escapeHtml(tx.flagReason ?? 'Elevated risk score — flagged for review')}</div>
+          <div class="text-slate-400 mt-1 text-[10.5px]">Snowflake ${escapeHtml(tx.snowflakeId)} · Latency ${tx.latencyMs}ms</div>
         `;
       } else {
         const tx = data.transaction;
@@ -322,6 +384,8 @@ export class LedgerView {
     ledger: LedgerSnapshotPayload,
     raftQuorum?: RaftQuorumState,
     transactions?: TransactionEvent[],
+    blockedCards?: BlockedCardRecord[],
+    flaggedTransactions?: TransactionEvent[],
   ): void {
     const balanced = ledger.invariant.balanced;
     const merkleValid = ledger.invariant.merkleValid ?? true;
@@ -369,6 +433,104 @@ export class LedgerView {
       `;
     } else {
       this.partitionBannerEl.classList.add('hidden');
+    }
+
+    // Render Auto-Blocked Cards panel
+    const blocked = Array.isArray(blockedCards) ? blockedCards : [];
+    this.blockedCardsCountEl.textContent = `${blocked.length} Blocked`;
+    if (blocked.length === 0) {
+      this.blockedCardsListEl.innerHTML = `
+        <div class="rounded-lg bg-slate-950/75 border border-slate-800 p-3 text-xs text-slate-400">
+          No cards are currently blocked. Suspicious transactions above the fraud threshold automatically freeze the card here.
+        </div>
+      `;
+    } else {
+      this.blockedCardsListEl.innerHTML = blocked
+        .map(
+          (card) => `
+          <div class="rounded-lg bg-rose-950/30 border border-rose-500/40 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-semibold text-white">${escapeHtml(card.cardholderName)}</span>
+                <span class="font-mono-num text-[11px] text-rose-200">${escapeHtml(card.maskedCardNumber)}</span>
+                <span class="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/60 font-mono-num text-[9.5px] font-bold text-rose-100">
+                  ${card.status === 'AUTO_BLOCKED' ? 'AUTO-BLOCKED' : 'BLOCKED'}
+                </span>
+              </div>
+              <div class="text-[11px] text-slate-300">${escapeHtml(card.reason)}</div>
+              <div class="font-mono-num text-[10px] text-slate-400">
+                ID: ${escapeHtml(card.cardholderId)} · Risk: ${Math.round(card.riskScore * 100)}% · Post-Freeze Declines: <span class="text-rose-300 font-semibold">${card.blockedAttemptsAfterFreeze}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-unblock-card="${escapeHtml(card.cardholderId)}"
+              class="btn-unblock-card px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-mono-num text-[11px] font-semibold shrink-0 cursor-pointer"
+            >
+              Unblock Card
+            </button>
+          </div>
+        `,
+        )
+        .join('');
+
+      this.blockedCardsListEl.querySelectorAll<HTMLButtonElement>('.btn-unblock-card').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const chId = btn.dataset['unblockCard'];
+          if (!chId) return;
+          btn.disabled = true;
+          btn.textContent = 'Unblocking…';
+          try {
+            const res = await fetch(`/api/cards/${encodeURIComponent(chId)}/unblock`, {
+              method: 'POST',
+            });
+            if (res.ok) {
+              this.authResultEl.innerHTML = `<div class="text-emerald-300 font-semibold">Card Unblocked (${escapeHtml(chId)}) — Cardholder restored to active authorization status.</div>`;
+              await this.onRefreshDashboard();
+            }
+          } catch {
+            btn.disabled = false;
+            btn.textContent = 'Unblock Card';
+          }
+        });
+      });
+    }
+
+    // Render Flagged Suspicious Transactions panel
+    const flaggedList = Array.isArray(flaggedTransactions) ? flaggedTransactions : [];
+    this.flaggedTxCountEl.textContent = `${flaggedList.length} Flagged`;
+    if (flaggedList.length === 0) {
+      this.flaggedTxListEl.innerHTML = `
+        <div class="rounded-lg bg-slate-950/75 border border-slate-800 p-3 text-xs text-slate-400">
+          No flagged suspicious transactions yet. Click <span class="text-rose-300 font-semibold">Test Suspicious Payment</span> below to test real-time flagging and auto-blocking.
+        </div>
+      `;
+    } else {
+      this.flaggedTxListEl.innerHTML = flaggedList
+        .slice(0, 12)
+        .map((tx) => {
+          const isBlocked = tx.status === 'CARD_BLOCKED' || tx.cardAutoBlocked;
+          return `
+            <div class="rounded-lg bg-slate-950/85 border ${isBlocked ? 'border-rose-500/45' : 'border-amber-500/40'} p-2.5 space-y-1 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2 font-mono-num">
+                <span class="text-slate-100 font-semibold">${escapeHtml(tx.cardholderId)} → ${escapeHtml(tx.merchantId)}</span>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-white font-bold">${fmtUsd(tx.amountCents)}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[9.5px] font-bold border ${
+                    isBlocked
+                      ? 'bg-rose-500/25 border-rose-400/60 text-rose-100'
+                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  }">${isBlocked ? 'FLAGGED · CARD BLOCKED' : 'FLAGGED'}</span>
+                </div>
+              </div>
+              <div class="text-[11px] text-slate-300">${escapeHtml(tx.flagReason ?? 'Suspicious transaction flagged by fraud model')}</div>
+              <div class="font-mono-num text-[10px] text-slate-500">
+                Snowflake ${escapeHtml(tx.snowflakeId)} · Card ${escapeHtml(tx.maskedCardNumber ?? tx.cardholderId)} · Risk ${Math.round(tx.risk.ensembleRiskScore * 100)}%
+              </div>
+            </div>
+          `;
+        })
+        .join('');
     }
 
     this.accountsGridEl.innerHTML = ledger.accounts
@@ -421,6 +583,10 @@ export class LedgerView {
             </button>`
           : `<span class="text-slate-500 text-[10px]">Domestic</span>`;
 
+        const flagTag = matchedTx?.flagged
+          ? `<span class="ml-1 px-1.5 py-0.5 rounded border text-[9px] bg-amber-500/20 border-amber-400/50 text-amber-200">FLAGGED</span>`
+          : '';
+
         return `
           <tr class="hover:bg-slate-900/60">
             <td class="p-2 text-cyan-300">${escapeHtml(entry.snowflakeId)}</td>
@@ -429,7 +595,7 @@ export class LedgerView {
             <td class="p-2 text-slate-200">${fmtUsd(debitSum)} / ${fmtUsd(creditSum)}</td>
             <td class="p-2 text-violet-300" title="${escapeHtml(entry.entryHash ?? '')}">${escapeHtml((entry.entryHash ?? '').slice(0, 10))}…</td>
             <td class="p-2">${zkpCellHtml}</td>
-            <td class="p-2"><span class="px-2 py-0.5 rounded border text-[10px] ${statusClass}">${escapeHtml(entry.status)}</span></td>
+            <td class="p-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded border text-[10px] ${statusClass}">${escapeHtml(entry.status)}</span>${flagTag}</td>
           </tr>
         `;
       })

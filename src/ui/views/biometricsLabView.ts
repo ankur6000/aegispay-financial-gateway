@@ -80,7 +80,7 @@ export class BiometricsLabView {
                 </div>
                 <div class="space-y-1">
                   <span class="block text-[11px] text-slate-300 font-medium">Checkout Amount</span>
-                  <div class="rounded-lg bg-slate-900/90 border border-slate-800 px-3 py-2 text-xs font-mono-num text-emerald-300 font-semibold">$915.00 USD</div>
+                  <div class="rounded-lg bg-slate-900/90 border border-slate-800 px-3 py-2 text-xs font-mono-num text-emerald-300 font-semibold">₹915.00</div>
                 </div>
               </div>
 

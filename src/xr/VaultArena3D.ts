@@ -246,17 +246,17 @@ export class VaultArena3D {
     this.scene.environment = this.envRenderTarget.texture;
     this.scene.environmentIntensity = 0.5;
 
-    this.camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 120);
-    this.camera.position.set(0, 5.85, 10.4);
+    this.camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 120);
+    this.camera.position.set(0, 3.8, 7.2);
 
     this.controls = new OrbitControls(this.camera, this.canvas);
-    this.controls.target.set(0, 0.72, 0);
+    this.controls.target.set(0, 1.2, 0);
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.dampingFactor = 0.07;
-    this.controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    this.controls.minPolarAngle = 0.18;
-    this.controls.minDistance = 4.2;
-    this.controls.maxDistance = 18.5;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    this.controls.minPolarAngle = 0.05;
+    this.controls.minDistance = 2.0;
+    this.controls.maxDistance = 16.0;
     this.controls.update();
 
     this.buildLights();
@@ -265,6 +265,7 @@ export class VaultArena3D {
     this.buildHashRingAndShardTowers();
     this.buildPartitionFirewallBarriers();
     this.buildPacketStreams();
+    this.buildMoneyRoutingSimulationPipeline();
     this.bindInteractions();
     this.resize();
 
@@ -843,8 +844,8 @@ export class VaultArena3D {
   }
 
   resetCamera(): void {
-    this.camera.position.set(0, 5.85, 10.4);
-    this.controls.target.set(0, 0.72, 0);
+    this.camera.position.set(0, 3.8, 7.2);
+    this.controls.target.set(0, 1.2, 0);
     this.controls.update();
   }
 
@@ -1365,7 +1366,108 @@ export class VaultArena3D {
     }
 
     this.controls.update();
+
+    // 6. Update 3D Money Routing Simulation Pipeline when active
+    if (this.moneySimActive) {
+      this.moneySimProgress += dt * 0.75;
+      if (this.moneySimProgress > 1.0) {
+        this.moneySimProgress = 1.0;
+        this.moneySimActive = false;
+      }
+      const p = this.moneySimProgress;
+      // 4 waypoints: x = -4.2 (Customer) -> -1.4 (Security) -> 1.4 (Bank Shard) -> 4.2 (Merchant)
+      let curX = -4.2;
+      let curY = 0;
+      if (p <= 0.33) {
+        curX = THREE.MathUtils.lerp(-4.2, -1.4, p * 3);
+        curY = Math.sin(p * Math.PI * 3) * 0.4;
+      } else if (p <= 0.66) {
+        curX = THREE.MathUtils.lerp(-1.4, 1.4, (p - 0.33) * 3);
+        curY = Math.sin((p - 0.33) * Math.PI * 3) * 0.5;
+      } else {
+        if (this.moneySimMode === 'fraud' && p > 0.45) {
+          // Bounce back from security gateway on fraud block
+          curX = THREE.MathUtils.lerp(1.4, -1.4, (p - 0.66) * 3);
+          curY = Math.sin((p - 0.66) * Math.PI * 3) * 0.6;
+        } else {
+          curX = THREE.MathUtils.lerp(1.4, 4.2, (p - 0.66) * 3);
+          curY = Math.sin((p - 0.66) * Math.PI * 3) * 0.4;
+        }
+      }
+      this.moneyPacketMesh.position.set(curX, curY, 0);
+      const packetMat = this.moneyPacketMesh.material as THREE.MeshStandardMaterial;
+      if (this.moneySimMode === 'fraud' && p > 0.35) {
+        packetMat.color.copy(COLOR_CRIMSON);
+        packetMat.emissive.copy(COLOR_CRIMSON);
+      } else {
+        packetMat.color.copy(COLOR_CYAN);
+        packetMat.emissive.copy(COLOR_CYAN);
+      }
+    } else {
+      this.moneyPacketMesh.visible = false;
+    }
+
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private moneySimGroup = new THREE.Group();
+  private moneyPacketMesh!: THREE.Mesh;
+  private moneySimActive = false;
+  private moneySimProgress = 0;
+  private moneySimMode: 'success' | 'fraud' = 'success';
+
+  private buildMoneyRoutingSimulationPipeline(): void {
+    this.moneySimGroup.position.set(0, 0.55, 3.8);
+    this.scene.add(this.moneySimGroup);
+
+    const nodeGeom = new THREE.CylinderGeometry(0.32, 0.32, 0.12, 32);
+
+    // Customer Node
+    const custMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.5, roughness: 0.2 });
+    const custNode = new THREE.Mesh(nodeGeom, custMat);
+    custNode.position.set(-4.2, 0, 0);
+    this.moneySimGroup.add(custNode);
+
+    // Security Gateway Node
+    const secMat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, emissive: 0x7c3aed, emissiveIntensity: 0.6, roughness: 0.2 });
+    const secNode = new THREE.Mesh(nodeGeom, secMat);
+    secNode.position.set(-1.4, 0, 0);
+    this.moneySimGroup.add(secNode);
+
+    // Bank Shard Vault Node
+    const bankMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.6, roughness: 0.2 });
+    const bankNode = new THREE.Mesh(nodeGeom, bankMat);
+    bankNode.position.set(1.4, 0, 0);
+    this.moneySimGroup.add(bankNode);
+
+    // Merchant Settlement Node
+    const mercMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.5, roughness: 0.2 });
+    const mercNode = new THREE.Mesh(nodeGeom, mercMat);
+    mercNode.position.set(4.2, 0, 0);
+    this.moneySimGroup.add(mercNode);
+
+    // Conduits
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x00f0ff, linewidth: 2 });
+    const pts1 = [new THREE.Vector3(-4.2, 0, 0), new THREE.Vector3(-1.4, 0, 0)];
+    const pts2 = [new THREE.Vector3(-1.4, 0, 0), new THREE.Vector3(1.4, 0, 0)];
+    const pts3 = [new THREE.Vector3(1.4, 0, 0), new THREE.Vector3(4.2, 0, 0)];
+    this.moneySimGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts1), lineMat));
+    this.moneySimGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2), lineMat));
+    this.moneySimGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts3), lineMat));
+
+    // Animated Packet
+    const packetGeom = new THREE.SphereGeometry(0.15, 24, 24);
+    const packetMat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 0.9, roughness: 0.1 });
+    this.moneyPacketMesh = new THREE.Mesh(packetGeom, packetMat);
+    this.moneyPacketMesh.visible = false;
+    this.moneySimGroup.add(this.moneyPacketMesh);
+  }
+
+  public triggerMoneySimulation(mode: 'success' | 'fraud'): void {
+    this.moneySimActive = true;
+    this.moneySimProgress = 0;
+    this.moneySimMode = mode;
+    this.moneyPacketMesh.visible = true;
   }
 
   dispose(): void {

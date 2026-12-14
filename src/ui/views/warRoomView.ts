@@ -213,13 +213,13 @@ export class WarRoomView {
       ctx.fillStyle = '#0f172a';
       ctx.font = '12px monospace';
       ctx.fillText('1x OTC Cross-Border Liquidity Voucher', 24, 138);
-      ctx.fillText(`$${subAmt.toFixed(2)}`, 350, 138);
+      ctx.fillText(`₹${subAmt.toFixed(2)}`, 350, 138);
       ctx.fillText('Settlement Tax / Adjustment (14%)', 24, 162);
-      ctx.fillText(`$${taxAmt.toFixed(2)}`, 350, 162);
+      ctx.fillText(`₹${taxAmt.toFixed(2)}`, 350, 162);
 
       ctx.fillStyle = '#dc2626';
       ctx.font = 'bold 15px monospace';
-      ctx.fillText(`GRAND TOTAL (ALTERED): $${tamperedTotal.toFixed(2)} USD`, 24, 206);
+      ctx.fillText(`GRAND TOTAL (ALTERED): ₹${tamperedTotal.toFixed(2)}`, 24, 206);
 
       ctx.fillStyle = '#64748b';
       ctx.font = '10px monospace';

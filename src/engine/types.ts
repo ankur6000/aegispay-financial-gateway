@@ -140,6 +140,20 @@ export interface RaftQuorumState {
   minorityWritesHaltedCount: number;
 }
 
+export interface BlockedCardRecord {
+  cardholderId: string;
+  cardholderName: string;
+  maskedCardNumber: string;
+  blockedAt: number;
+  reason: string;
+  triggerSnowflakeId: string;
+  triggerAmountCents: number;
+  riskScore: number;
+  flaggedCount: number;
+  blockedAttemptsAfterFreeze: number;
+  status: 'AUTO_BLOCKED' | 'MANUALLY_BLOCKED';
+}
+
 export interface TransactionEvent {
   snowflakeId: string;
   idempotencyKey: string;
@@ -163,10 +177,16 @@ export interface TransactionEvent {
     | 'CHALLENGE_3DS'
     | 'ESCROW_HOLD'
     | 'BLOCKED'
+    | 'CARD_BLOCKED'
     | 'IDEMPOTENT_REPLAY'
     | 'PARTITION_HALTED';
   risk: MlScoreResult;
   inFraudRing: boolean;
+  flagged: boolean;
+  flagSeverity?: 'CRITICAL' | 'HIGH' | 'MEDIUM' | null;
+  flagReason?: string | null;
+  cardAutoBlocked?: boolean;
+  maskedCardNumber?: string;
   reasonCode: string;
   timestamp: number;
   iso8583?: Iso8583WirePair;
@@ -244,6 +264,8 @@ export interface TelemetrySnapshot {
   memoryUsedPct: number;
   cpuCores: number;
   gpuRenderMs: number;
+  blockedCardsCount: number;
+  flaggedTransactionsCount: number;
 }
 
 export interface TimeTravelFrame {

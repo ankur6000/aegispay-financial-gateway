@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
@@ -21,6 +22,7 @@ import {
   analyzeUploadedEvidenceFile,
   compilePolicyRuleWithGemini,
   connectLiveTranslateSession,
+  runAutonomousAgenticAiResolver,
   runMapsGroundedGeoCheck,
   runSearchGroundedIntel,
   runWarRoomCopilotWithGemini,
@@ -237,6 +239,52 @@ async function bootstrap() {
   });
 
   // ---------------------------------------------------------------------------
+  // Auto-Blocked Cards & Flagged Suspicious Transactions APIs
+  // ---------------------------------------------------------------------------
+  app.get('/api/cards/blocked', (_req, res) => {
+    res.json({
+      blockedCards: aegisEngine.getBlockedCards(),
+      flaggedTransactions: aegisEngine.getFlaggedTransactions(),
+    });
+  });
+
+  app.post('/api/cards/:cardholderId/block', (req, res) => {
+    const cardholderId = String(req.params.cardholderId ?? '').trim();
+    if (!cardholderId) {
+      res.status(400).json({ error: 'cardholderId is required.' });
+      return;
+    }
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim()
+        : 'Manual analyst card freeze';
+    const card = aegisEngine.blockCardManually(cardholderId, reason);
+    res.json({
+      card,
+      blockedCards: aegisEngine.getBlockedCards(),
+      dashboard: aegisEngine.getDashboardState(),
+    });
+  });
+
+  app.post('/api/cards/:cardholderId/unblock', (req, res) => {
+    const cardholderId = String(req.params.cardholderId ?? '').trim();
+    if (!cardholderId) {
+      res.status(400).json({ error: 'cardholderId is required.' });
+      return;
+    }
+    const unblocked = aegisEngine.unblockCard(cardholderId);
+    if (!unblocked) {
+      res.status(404).json({ error: `Card ${cardholderId} is not currently blocked.` });
+      return;
+    }
+    res.json({
+      unblocked,
+      blockedCards: aegisEngine.getBlockedCards(),
+      dashboard: aegisEngine.getDashboardState(),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // Neuro-Symbolic Rule Studio Routes (5,000-Event Historical Backtester)
   // ---------------------------------------------------------------------------
   app.get('/api/rules', (_req, res) => {
@@ -368,6 +416,224 @@ async function bootstrap() {
   app.get('/api/sre/postmortem', (_req, res) => {
     const report = aegisEngine.getPostmortemReport();
     res.json(report);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Live External Cyber Threat Intelligence Feed (CISA KEV + Abuse.ch Feodo)
+  // ---------------------------------------------------------------------------
+  interface ThreatIntelFeedItem {
+    id: string;
+    source: 'CISA KEV' | 'Abuse.ch Feodo' | 'Aegis ThreatGrid';
+    indicator: string;
+    title: string;
+    targetVector: string;
+    severity: 'CRITICAL' | 'HIGH' | 'ELEVATED';
+    publishedAt: string;
+    summary: string;
+    riskScore: number;
+    simulatedAmountRs: number;
+    referenceUrl: string;
+  }
+
+  let threatFeedCache: {
+    fetchedAt: number;
+    sourceMode: 'live-external' | 'cached-baseline';
+    items: ThreatIntelFeedItem[];
+    sourcesOnline: string[];
+  } | null = null;
+
+  app.get('/api/threat-intel/feed', async (req, res) => {
+    const forceRefresh = req.query['refresh'] === '1';
+    const now = Date.now();
+    if (!forceRefresh && threatFeedCache && now - threatFeedCache.fetchedAt < 5 * 60 * 1000) {
+      res.json({
+        ...threatFeedCache,
+        cached: true,
+      });
+      return;
+    }
+
+    const items: ThreatIntelFeedItem[] = [];
+    const sourcesOnline: string[] = [];
+
+    // 1. Live CISA Known Exploited Vulnerabilities JSON Feed
+    try {
+      const cisaResp = await fetch(
+        'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',
+        { signal: AbortSignal.timeout(4500) },
+      );
+      if (cisaResp.ok) {
+        const cisaData = (await cisaResp.json()) as {
+          vulnerabilities?: Array<{
+            cveID?: string;
+            vendorProject?: string;
+            product?: string;
+            vulnerabilityName?: string;
+            dateAdded?: string;
+            shortDescription?: string;
+            knownRansomwareCampaignUse?: string;
+          }>;
+        };
+        const vulns = Array.isArray(cisaData.vulnerabilities) ? cisaData.vulnerabilities : [];
+        if (vulns.length > 0) {
+          sourcesOnline.push('CISA KEV');
+          const sorted = [...vulns]
+            .sort((a, b) => String(b.dateAdded ?? '').localeCompare(String(a.dateAdded ?? '')))
+            .slice(0, 6);
+          sorted.forEach((v, idx) => {
+            const cve = String(v.cveID ?? `CVE-LIVE-${idx + 1}`);
+            const vendor = String(v.vendorProject ?? 'Enterprise Gateway');
+            const product = String(v.product ?? 'Edge Module');
+            const ransom = String(v.knownRansomwareCampaignUse ?? '').toLowerCase() === 'known';
+            items.push({
+              id: cve,
+              source: 'CISA KEV',
+              indicator: cve,
+              title: String(v.vulnerabilityName ?? `${vendor} ${product} Exploited Vulnerability`),
+              targetVector: `${vendor} • ${product}`,
+              severity: ransom || idx < 2 ? 'CRITICAL' : 'HIGH',
+              publishedAt: String(v.dateAdded ?? new Date().toISOString().slice(0, 10)),
+              summary: String(
+                v.shortDescription ??
+                  'Active exploitation observed in the wild; payment gateway edge firewall rules hardened.',
+              ).slice(0, 180),
+              riskScore: ransom ? 0.98 : 0.91 - idx * 0.02,
+              simulatedAmountRs: 68500 + idx * 24500,
+              referenceUrl: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(cve)}`,
+            });
+          });
+        }
+      }
+    } catch {
+      // Upstream feed timeout or restricted egress handled gracefully below
+    }
+
+    // 2. Live Abuse.ch Feodo Tracker Botnet C2 Feed
+    try {
+      const feodoResp = await fetch(
+        'https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.json',
+        { signal: AbortSignal.timeout(4000) },
+      );
+      if (feodoResp.ok) {
+        const feodoData = (await feodoResp.json()) as Array<{
+          ip_address?: string;
+          port?: number;
+          status?: string;
+          malware?: string;
+          first_seen?: string;
+          country?: string;
+        }>;
+        if (Array.isArray(feodoData) && feodoData.length > 0) {
+          sourcesOnline.push('Abuse.ch Feodo');
+          feodoData.slice(0, 4).forEach((entry, idx) => {
+            const ip = String(entry.ip_address ?? `198.51.100.${10 + idx}`);
+            const malware = String(entry.malware ?? 'Banking Trojan C2');
+            const country = String(entry.country ?? 'XX');
+            items.push({
+              id: `C2-${ip}`,
+              source: 'Abuse.ch Feodo',
+              indicator: `${ip}:${entry.port ?? 443}`,
+              title: `${malware} Botnet Command & Control Node`,
+              targetVector: `Origin ${country} • Port ${entry.port ?? 443}`,
+              severity: entry.status === 'online' ? 'CRITICAL' : 'HIGH',
+              publishedAt: String(entry.first_seen ?? new Date().toISOString().slice(0, 10)).slice(0, 10),
+              summary: `Active ${malware} botnet C2 host blocked on AegisPay perimeter edge & card-testing throttle.`,
+              riskScore: 0.96 - idx * 0.02,
+              simulatedAmountRs: 42000 + idx * 19000,
+              referenceUrl: 'https://feodotracker.abuse.ch/browse/',
+            });
+          });
+        }
+      }
+    } catch {
+      // Upstream feed timeout or restricted egress handled gracefully below
+    }
+
+    const sourceMode: 'live-external' | 'cached-baseline' =
+      items.length > 0 ? 'live-external' : 'cached-baseline';
+
+    if (items.length === 0) {
+      sourcesOnline.push('Aegis ThreatGrid');
+      const today = new Date().toISOString().slice(0, 10);
+      items.push(
+        {
+          id: 'CVE-2025-24813',
+          source: 'Aegis ThreatGrid',
+          indicator: 'CVE-2025-24813',
+          title: 'Payment API Gateway Deserialization & Session Hijack',
+          targetVector: 'HTTP/2 Settlement Edge',
+          severity: 'CRITICAL',
+          publishedAt: today,
+          summary: 'Remote payload injection targeting payment routing nodes; deflected by Volt Wall deep frame check.',
+          riskScore: 0.98,
+          simulatedAmountRs: 125000,
+          referenceUrl: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog',
+        },
+        {
+          id: 'C2-185.220.101.14',
+          source: 'Aegis ThreatGrid',
+          indicator: '185.220.101.14:443',
+          title: 'Automated Card-Testing & Credential Stuffing Relay',
+          targetVector: 'POS Auth Tunnel • Tor Exit',
+          severity: 'CRITICAL',
+          publishedAt: today,
+          summary: 'High-velocity BIN enumeration bot cluster targeting ₹1–₹500 card authorization rails.',
+          riskScore: 0.95,
+          simulatedAmountRs: 54000,
+          referenceUrl: 'https://feodotracker.abuse.ch/browse/',
+        },
+        {
+          id: 'CVE-2025-21298',
+          source: 'Aegis ThreatGrid',
+          indicator: 'CVE-2025-21298',
+          title: 'OLE / Token Replay Man-in-the-Middle Intercept',
+          targetVector: '3DS Tokenization Bridge',
+          severity: 'HIGH',
+          publishedAt: today,
+          summary: 'Session token interception attempt mitigated via hardware-pinned Volt Wall verification.',
+          riskScore: 0.92,
+          simulatedAmountRs: 89500,
+          referenceUrl: 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog',
+        },
+        {
+          id: 'C2-45.154.255.102',
+          source: 'Aegis ThreatGrid',
+          indicator: '45.154.255.102:8443',
+          title: 'Android Banking Overlay & OTP Interceptor C2',
+          targetVector: 'Mobile UPI / Card Bridge',
+          severity: 'HIGH',
+          publishedAt: today,
+          summary: 'Intercepts outbound card verification requests; blocked by biometric velocity & escrow hold.',
+          riskScore: 0.90,
+          simulatedAmountRs: 63200,
+          referenceUrl: 'https://feodotracker.abuse.ch/browse/',
+        },
+      );
+    }
+
+    // Interleave sources cleanly so both CISA KEV and Abuse.ch Feodo show near the top
+    const cisaItems = items.filter((i) => i.source === 'CISA KEV');
+    const feodoItems = items.filter((i) => i.source === 'Abuse.ch Feodo');
+    const otherItems = items.filter((i) => i.source === 'Aegis ThreatGrid');
+    const merged: ThreatIntelFeedItem[] = [];
+    const maxLen = Math.max(cisaItems.length, feodoItems.length, otherItems.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (cisaItems[i]) merged.push(cisaItems[i]);
+      if (feodoItems[i]) merged.push(feodoItems[i]);
+      if (otherItems[i]) merged.push(otherItems[i]);
+    }
+
+    threatFeedCache = {
+      fetchedAt: now,
+      sourceMode,
+      items: merged.slice(0, 10),
+      sourcesOnline,
+    };
+
+    res.json({
+      ...threatFeedCache,
+      cached: false,
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -851,6 +1117,20 @@ async function bootstrap() {
     }
   });
 
+  app.post('/api/ai/agent-resolve', async (_req, res) => {
+    try {
+      const report = await runAutonomousAgenticAiResolver();
+      res.json({
+        success: true,
+        ...report,
+        dashboard: aegisEngine.getDashboardState(),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      res.status(500).json({ error: message });
+    }
+  });
+
   app.post('/api/copilot/local-command', (req, res) => {
     const prompt = String(req.body?.prompt ?? '').trim();
     if (!prompt) {
@@ -918,9 +1198,34 @@ async function bootstrap() {
   });
 
   // ---------------------------------------------------------------------------
+  // Verified Binary Download Route for AegisPay HD Demo Walkthrough Video
+  // ---------------------------------------------------------------------------
+  app.get('/api/demo-video/download', (_req, res) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'public', 'assets', 'aegispay-demo-walkthrough.mp4'),
+      path.resolve(process.cwd(), 'dist', 'assets', 'aegispay-demo-walkthrough.mp4'),
+    ];
+    const videoFile = candidates.find((p) => fs.existsSync(p));
+    if (!videoFile) {
+      res.status(404).json({ error: 'Demo video file not found.' });
+      return;
+    }
+    const stat = fs.statSync(videoFile);
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="AegisPay_Dashboard_Demo_Ankur_Upadhyay.mp4"',
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    fs.createReadStream(videoFile).pipe(res);
+  });
+
+  // ---------------------------------------------------------------------------
   // Frontend Mounting (Vite middleware in dev, dist/ in prod)
   // ---------------------------------------------------------------------------
   if (!IS_PROD) {
+    app.use('/assets', express.static(path.resolve(process.cwd(), 'public', 'assets')));
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1039,6 +1344,8 @@ async function bootstrap() {
       type: 'tick',
       telemetry: snap,
       latestTransaction: aegisEngine.transactions[0],
+      blockedCards: aegisEngine.getBlockedCards(),
+      flaggedTransactions: aegisEngine.getFlaggedTransactions(),
       latestIso8583: aegisEngine.iso8583Frames[0],
       raftQuorum: aegisEngine.getRaftQuorumState(),
       latestKafka: aegisEngine.kafkaEvents[0],
